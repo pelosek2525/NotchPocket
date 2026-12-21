@@ -4,14 +4,14 @@ struct MessageToolView: View {
     @Bindable var appState: AppState
 
     var body: some View {
-        let msg = appState.message
+        @Bindable var msg = appState.message
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("LED Notch Message")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
                 Spacer()
-                Toggle("Show on closed notch", isOn: $appState.message.isEnabled)
+                Toggle("Show on closed notch", isOn: $msg.isEnabled)
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .font(.system(size: 11))
@@ -33,7 +33,7 @@ struct MessageToolView: View {
 
             NotchCard(padding: 10) {
                 VStack(alignment: .leading, spacing: 9) {
-                    TextField("Message shown beside the notch…", text: $appState.message.text)
+                    TextField("Message shown beside the notch…", text: $msg.text)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12.5))
                         .foregroundStyle(.white)

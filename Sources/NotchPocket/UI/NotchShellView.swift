@@ -62,7 +62,7 @@ struct NotchShellView: View {
         )
         .overlay(
             NotchShape(topCornerRadius: 10, bottomCornerRadius: 22)
-                .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.75)
+                .stroke(Color.white.opacity(0.08), lineWidth: 0.75)
         )
         .preferredColorScheme(.dark)
     }

@@ -4,7 +4,7 @@ struct SoundsToolView: View {
     @Bindable var appState: AppState
 
     var body: some View {
-        let s = appState.sounds
+        @Bindable var s = appState.sounds
         VStack(alignment: .leading, spacing: 9) {
             HStack {
                 Text("Ambient Sounds")
@@ -40,13 +40,13 @@ struct SoundsToolView: View {
 
             NotchCard(padding: 11) {
                 VStack(spacing: 9) {
-                    channelRow("Rain", "cloud.rain.fill", "#64D2FF", $appState.sounds.rainLevel)
-                    channelRow("Ocean Waves", "water.waves", "#30D158", $appState.sounds.wavesLevel)
-                    channelRow("Fireplace", "flame.fill", "#FF9F0A", $appState.sounds.fireLevel)
-                    channelRow("Brown Noise", "waveform.path.ecg", "#BF5AF2", $appState.sounds.brownLevel)
-                    channelRow("Pink Noise", "waveform", "#FF375F", $appState.sounds.pinkLevel)
+                    channelRow("Rain", "cloud.rain.fill", "#64D2FF", $s.rainLevel)
+                    channelRow("Ocean Waves", "water.waves", "#30D158", $s.wavesLevel)
+                    channelRow("Fireplace", "flame.fill", "#FF9F0A", $s.fireLevel)
+                    channelRow("Brown Noise", "waveform.path.ecg", "#BF5AF2", $s.brownLevel)
+                    channelRow("Pink Noise", "waveform", "#FF375F", $s.pinkLevel)
                     Divider().overlay(NotchTheme.border)
-                    channelRow("Master", "speaker.wave.2.fill", "#FFFFFF", $appState.sounds.masterVolume)
+                    channelRow("Master", "speaker.wave.2.fill", "#FFFFFF", $s.masterVolume)
                 }
             }
             Spacer(minLength: 0)

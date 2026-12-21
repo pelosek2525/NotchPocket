@@ -7,7 +7,7 @@ struct FilesToolView: View {
     @State private var isDropTargeted = false
 
     var body: some View {
-        let fc = appState.fileConverter
+        @Bindable var fc = appState.fileConverter
         VStack(alignment: .leading, spacing: 9) {
             HStack {
                 Text("Files & Converter")
@@ -95,7 +95,7 @@ struct FilesToolView: View {
                             .font(.system(size: 11))
                             .foregroundStyle(NotchTheme.secondaryText)
                         Spacer()
-                        Picker("", selection: $appState.fileConverter.targetFormat) {
+                        Picker("", selection: $fc.targetFormat) {
                             ForEach(FileConversionFormat.allCases) { fmt in
                                 Text(fmt.rawValue).tag(fmt)
                             }
@@ -110,9 +110,9 @@ struct FilesToolView: View {
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(NotchTheme.secondaryText)
                                 .frame(width: 72, alignment: .leading)
-                            Slider(value: $appState.fileConverter.quality, in: 0.2...1.0)
+                            Slider(value: $fc.quality, in: 0.2...1.0)
                         }
-                        Picker("", selection: $appState.fileConverter.maxWidth) {
+                        Picker("", selection: $fc.maxWidth) {
                             Text("Original").tag(0)
                             Text("1920px").tag(1920)
                             Text("1280px").tag(1280)

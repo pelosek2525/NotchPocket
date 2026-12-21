@@ -11,8 +11,8 @@ final class NotchPanelController {
 
     private var openWorkItem: DispatchWorkItem?
     private var closeWorkItem: DispatchWorkItem?
-    private var globalClickMonitor: Any?
-    private var localKeyMonitor: Any?
+    nonisolated(unsafe) private var globalClickMonitor: Any?
+    nonisolated(unsafe) private var localKeyMonitor: Any?
     private var isMouseInside = false
 
     init(appState: AppState) {

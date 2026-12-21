@@ -22,7 +22,7 @@ final class NowPlayingService {
     var onStateChanged: (() -> Void)?
     private var isRefreshing = false
     private var lastRefreshDate: Date = .distantPast
-    private var observers: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
 
     init() {
         let dnc = DistributedNotificationCenter.default()

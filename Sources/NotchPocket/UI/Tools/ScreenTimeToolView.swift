@@ -4,14 +4,15 @@ struct ScreenTimeToolView: View {
     @Bindable var appState: AppState
 
     var body: some View {
-        let data = appState.screenTime.summaries(week: appState.screenTime.showingWeek)
+        @Bindable var screenTime = appState.screenTime
+        let data = screenTime.summaries(week: screenTime.showingWeek)
         VStack(alignment: .leading, spacing: 9) {
             HStack {
                 Text("Screen Time")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
                 Spacer()
-                Picker("", selection: $appState.screenTime.showingWeek) {
+                Picker("", selection: $screenTime.showingWeek) {
                     Text("Today").tag(false)
                     Text("7 Days").tag(true)
                 }

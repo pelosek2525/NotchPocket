@@ -9,7 +9,7 @@ struct AIChatToolView: View {
     @FocusState private var isPromptFocused: Bool
 
     var body: some View {
-        let ai = appState.aiChat
+        @Bindable var ai = appState.aiChat
         VStack(spacing: 7) {
             // Provider + model header bar
             HStack(spacing: 6) {
@@ -113,7 +113,7 @@ struct AIChatToolView: View {
                     VStack(spacing: 6) {
                         if ai.selectedProvider.requiresAPIKey {
                             HStack(spacing: 6) {
-                                SecureField("API Key (\(ai.selectedProvider.apiKeyHint))", text: $appState.aiChat.apiKeyDraft)
+                                SecureField("API Key (\(ai.selectedProvider.apiKeyHint))", text: $ai.apiKeyDraft)
                                     .textFieldStyle(.plain)
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(.white)
@@ -249,7 +249,7 @@ struct AIChatToolView: View {
 
             // Input composer
             HStack(spacing: 7) {
-                TextField("Ask \(ai.selectedProvider.displayName)…", text: $appState.aiChat.inputText)
+                TextField("Ask \(ai.selectedProvider.displayName)…", text: $ai.inputText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
                     .foregroundStyle(.white)
