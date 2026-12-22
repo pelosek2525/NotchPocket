@@ -4,7 +4,13 @@ import NotchPocketCore
 
 struct ClipboardToolView: View {
     @Bindable var appState: AppState
+    @Environment(\.notchPalette) private var palette
+    @State private var tab = 0 // 0 = History, 1 = Snippets
     @State private var filter = ""
+    @State private var showNewSnippet = false
+    @State private var snipTitle = ""
+    @State private var snipKeyword = ""
+    @State private var snipBody = ""
 
     private var filteredItems: [ClipboardItem] {
         let q = filter.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -12,78 +18,212 @@ struct ClipboardToolView: View {
         return appState.clipboard.items.filter { $0.text.lowercased().contains(q) }
     }
 
+    private var filteredSnippets: [SnippetItem] {
+        appState.snippets.search(filter)
+    }
+
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 7) {
-                Text("Clipboard")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
+                CraftedSegmentedControl(
+                    options: [(0, "History"), (1, "Snippets")],
+                    selection: $tab,
+                    accent: palette.accent.opacity(0.45)
+                )
                 Spacer()
+
+                Button {
+                    appState.runScreenOCR(sendToAI: false)
+                } label: {
+                    Label("OCR", systemImage: "text.viewfinder")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(palette.surfaceHoverTop))
+                }
+                .buttonStyle(.plain)
+                .help("Capture screen area & extract text (CZ + EN)")
+
                 Button {
                     pickColorFromScreen()
                 } label: {
-                    Label("Pick Color", systemImage: "eyedropper.halffull")
+                    Image(systemName: "eyedropper.halffull")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(Color(hex: "#0A84FF").opacity(0.28)))
-                        .overlay(Capsule().strokeBorder(Color(hex: "#0A84FF").opacity(0.45), lineWidth: 0.5))
+                        .frame(width: 26, height: 24)
+                        .background(Circle().fill(palette.surfaceHoverTop))
                 }
                 .buttonStyle(.plain)
-                .help("Sample any screen pixel and copy HEX")
+                .help("Pick screen color HEX")
 
-                Button(appState.clipboardEnabled ? "Pause" : "Resume") {
-                    appState.clipboardEnabled.toggle()
+                if tab == 0 {
+                    Button(appState.clipboardEnabled ? "Pause" : "Resume") {
+                        appState.clipboardEnabled.toggle()
+                    }
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(appState.clipboardEnabled ? NotchTheme.secondaryText : Color(hex: "#FF9F0A"))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.white.opacity(0.07)))
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        showNewSnippet.toggle()
+                    } label: {
+                        Label("New", systemImage: "plus")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(palette.accent.opacity(0.55)))
+                    }
+                    .buttonStyle(.plain)
                 }
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(appState.clipboardEnabled ? NotchTheme.secondaryText : Color(hex: "#FF9F0A"))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(Color.white.opacity(0.07)))
-                .buttonStyle(.plain)
-
-                Button("Clear") {
-                    appState.clipboard.clearUnpinned()
-                    appState.showToast("Cleared unpinned")
-                }
-                .font(.system(size: 10.5))
-                .foregroundStyle(NotchTheme.tertiaryText)
-                .buttonStyle(.plain)
             }
 
-            TextField("Filter clipboard history…", text: $filter)
+            TextField(tab == 0 ? "Filter clipboard history…" : "Search snippets by title or keyword…", text: $filter)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 11)
-                .padding(.vertical, 6.5)
-                .background(Capsule(style: .continuous).fill(Color.white.opacity(0.055)))
-                .overlay(Capsule(style: .continuous).strokeBorder(NotchTheme.specularStroke, lineWidth: 0.5))
+                .padding(.vertical, 6)
+                .background(Capsule(style: .continuous).fill(palette.surfaceTop))
+                .overlay(Capsule(style: .continuous).strokeBorder(palette.specularStroke, lineWidth: 0.5))
                 .onTapGesture { appState.onRequestFocus?() }
 
-            if filteredItems.isEmpty {
-                VStack(spacing: 5) {
-                    Spacer()
-                    Image(systemName: "doc.on.clipboard")
-                        .font(.system(size: 24))
-                        .foregroundStyle(NotchTheme.tertiaryText)
-                    Text("Copy text, links, colors (#FF9F0A), files, or images.")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(NotchTheme.tertiaryText)
-                    Spacer()
-                }
+            if tab == 0 {
+                historyList
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 5) {
-                        ForEach(filteredItems) { item in
-                            clipboardRow(item)
-                        }
+                snippetsList
+            }
+        }
+        .padding(.horizontal, 15)
+        .animation(.easeOut(duration: 0.14), value: showNewSnippet)
+    }
+
+    @ViewBuilder
+    private var historyList: some View {
+        if filteredItems.isEmpty {
+            VStack(spacing: 5) {
+                Spacer()
+                Image(systemName: "doc.on.clipboard")
+                    .font(.system(size: 24))
+                    .foregroundStyle(NotchTheme.tertiaryText)
+                Text("Copy text, links, colors, files, or use OCR above.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(NotchTheme.tertiaryText)
+                Spacer()
+            }
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 5) {
+                    ForEach(filteredItems) { item in
+                        clipboardRow(item)
                     }
                 }
             }
         }
-        .padding(.horizontal, 15)
+    }
+
+    @ViewBuilder
+    private var snippetsList: some View {
+        if showNewSnippet {
+            CraftedSurface(padding: 10, cornerRadius: 12) {
+                VStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        TextField("Title (e.g. Email sign-off)", text: $snipTitle)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.white)
+                            .padding(6)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.06)))
+                        TextField("Keyword (e.g. sig)", text: $snipKeyword)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .frame(width: 120)
+                            .padding(6)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.06)))
+                    }
+                    TextField("Snippet text…", text: $snipBody, axis: .vertical)
+                        .lineLimit(2...4)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.white)
+                        .padding(6)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.06)))
+                    HStack {
+                        Spacer()
+                        Button("Cancel") { showNewSnippet = false }
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(NotchTheme.tertiaryText)
+                            .buttonStyle(.plain)
+                        Button("Save Snippet") {
+                            appState.snippets.add(title: snipTitle, keyword: snipKeyword, body: snipBody)
+                            snipTitle = ""; snipKeyword = ""; snipBody = ""
+                            showNewSnippet = false
+                            appState.showToast("Snippet saved")
+                        }
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4.5)
+                        .background(Capsule().fill(Color(hex: "#30D158").opacity(0.85)))
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+
+        ScrollView {
+            LazyVStack(spacing: 5) {
+                ForEach(filteredSnippets) { snippet in
+                    Button {
+                        appState.snippets.copy(snippet)
+                        appState.showToast("Copied \"\(snippet.title)\"")
+                    } label: {
+                        CraftedSurface(padding: 9, cornerRadius: 11, interactive: true) {
+                            HStack(spacing: 9) {
+                                Image(systemName: "text.quote")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(palette.accent)
+                                    .frame(width: 20)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(snippet.title)
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .foregroundStyle(.white)
+                                        if !snippet.keyword.isEmpty {
+                                            Text("/\(snippet.keyword)")
+                                                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                                                .foregroundStyle(palette.accent)
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 1)
+                                                .background(Capsule().fill(palette.accent.opacity(0.18)))
+                                        }
+                                    }
+                                    Text(snippet.body.replacingOccurrences(of: "\n", with: " "))
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(NotchTheme.secondaryText)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Button {
+                                    appState.snippets.delete(snippet.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(NotchTheme.tertiaryText)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
     }
 
     private func pickColorFromScreen() {
@@ -133,10 +273,9 @@ struct ClipboardToolView: View {
                         } label: {
                             Image(systemName: "sparkles")
                                 .font(.system(size: 10))
-                                .foregroundStyle(Color(hex: "#D97757"))
+                                .foregroundStyle(palette.accent)
                         }
                         .buttonStyle(.plain)
-                        .help("Ask AI about this")
                     }
 
                     Button {
@@ -170,10 +309,10 @@ struct ClipboardToolView: View {
                     .frame(width: 28, height: 24)
                     .clipShape(RoundedRectangle(cornerRadius: 5))
             } else {
-                Image(systemName: "photo").foregroundStyle(Color(hex: "#BF5AF2")).frame(width: 24)
+                Image(systemName: "photo").foregroundStyle(palette.accent).frame(width: 24)
             }
         case .url:
-            Image(systemName: "link").foregroundStyle(Color(hex: "#0A84FF")).frame(width: 24)
+            Image(systemName: "link").foregroundStyle(palette.accent).frame(width: 24)
         case .file:
             Image(systemName: "doc.fill").foregroundStyle(Color(hex: "#FFD60A")).frame(width: 24)
         case .text:

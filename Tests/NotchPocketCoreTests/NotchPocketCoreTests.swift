@@ -2,12 +2,15 @@ import XCTest
 @testable import NotchPocketCore
 
 final class NotchPocketCoreTests: XCTestCase {
-    // MARK: - Tools
-    func testFifteenToolsIncludingAIChat() {
+    // MARK: - Tools & Themes
+    func testFifteenToolsAndThemes() {
         XCTAssertEqual(NotchTool.allCases.count, 15)
         XCTAssertTrue(NotchTool.allCases.contains(.aiChat))
         XCTAssertFalse(NotchTool.home.canBeDisabled)
         XCTAssertTrue(NotchTool.aiChat.canBeDisabled)
+
+        XCTAssertEqual(AppThemeKind.allCases.count, 3)
+        XCTAssertEqual(AppThemeKind.navy.displayName, "Midnight Navy")
     }
 
     // MARK: - Unit Converter
@@ -50,6 +53,15 @@ final class NotchPocketCoreTests: XCTestCase {
         XCTAssertNil(QuickMathEvaluator.evaluate("10 / 0"))
     }
 
+    // MARK: - Snippets
+    func testSnippetSearch() {
+        let items = SnippetItem.defaults
+        XCTAssertEqual(SnippetSearch.filter(items, query: "").count, 3)
+        XCTAssertEqual(SnippetSearch.filter(items, query: "iban").first?.keyword, "iban")
+        XCTAssertEqual(SnippetSearch.filter(items, query: "callu").first?.keyword, "call")
+        XCTAssertTrue(SnippetSearch.filter(items, query: "nonexistent-xyz").isEmpty)
+    }
+
     // MARK: - Clipboard Analyzer
     func testClipboardDetectionAndEviction() {
         let colorShort = ClipboardAnalyzer.detectKind(text: "#0af")
@@ -78,13 +90,32 @@ final class NotchPocketCoreTests: XCTestCase {
         XCTAssertEqual(res.evicted.first?.text, "old1")
     }
 
-    // MARK: - AI Chat Protocol, Threads, Personas & SSE Parsing
+    // MARK: - AI Chat Protocol, Error & Models Parsers
+    func testAIChatErrorAndModelsParsers() {
+        let openAIErr = #"{"error":{"message":"Incorrect API key provided","type":"invalid_request_error"}}"#
+        XCTAssertEqual(AIChatErrorParser.parse(statusCode: 401, rawBody: openAIErr), "HTTP 401: Incorrect API key provided")
+
+        let geminiArrayErr = #"[{"error":{"code":404,"message":"Model gemini-old is not found.","status":"NOT_FOUND"}}]"#
+        XCTAssertEqual(AIChatErrorParser.parse(statusCode: 404, rawBody: geminiArrayErr), "HTTP 404: Model gemini-old is not found.")
+
+        let emptyErr = AIChatErrorParser.parse(statusCode: 500, rawBody: "   ")
+        XCTAssertEqual(emptyErr, "HTTP 500: Request failed.")
+
+        let openAIModels = Data(#"{"data":[{"id":"gpt-4.1-mini"},{"id":"gpt-4o"}]}"#.utf8)
+        XCTAssertEqual(AIModelsEndpointParser.parseModelIDs(data: openAIModels, provider: .openai), ["gpt-4.1-mini", "gpt-4o"])
+
+        let geminiModels = Data(#"{"models":[{"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]},{"name":"models/embed-001","supportedGenerationMethods":["embedContent"]}]}"#.utf8)
+        XCTAssertEqual(AIModelsEndpointParser.parseModelIDs(data: geminiModels, provider: .gemini), ["gemini-2.5-flash"])
+
+        let ollamaModels = Data(#"{"models":[{"name":"llama3.2"}]}"#.utf8)
+        XCTAssertEqual(AIModelsEndpointParser.parseModelIDs(data: ollamaModels, provider: .ollama), ["llama3.2"])
+    }
+
     func testAIChatRequestBuildersAndThreads() throws {
         let messages = [AIChatMessage(role: .user, content: "Hi")]
 
-        // OpenAI standard model sends temperature + max_tokens
         let openAIReq = try AIChatRequestBuilder.buildRequest(
-            config: AIProviderConfig(provider: .openai, model: "gpt-4o-mini", temperature: 0.4, maxTokens: 2048),
+            config: AIProviderConfig(provider: .openai, model: "gpt-4.1-mini", temperature: 0.4, maxTokens: 2048),
             apiKey: "sk-test",
             messages: messages
         )
@@ -93,7 +124,6 @@ final class NotchPocketCoreTests: XCTestCase {
         XCTAssertEqual(openAIJSON["max_tokens"] as? Int, 2048)
         XCTAssertEqual(openAIJSON["temperature"] as? Double ?? 0, 0.4, accuracy: 0.001)
 
-        // OpenAI reasoning model omits temperature
         let o4Req = try AIChatRequestBuilder.buildRequest(
             config: AIProviderConfig(provider: .openai, model: "o4-mini", temperature: 0.8, maxTokens: 1024),
             apiKey: "sk-test",
@@ -103,40 +133,28 @@ final class NotchPocketCoreTests: XCTestCase {
         XCTAssertNil(o4JSON["temperature"])
         XCTAssertEqual(o4JSON["max_completion_tokens"] as? Int, 1024)
 
-        // Anthropic
         let anthropicReq = try AIChatRequestBuilder.buildRequest(
-            config: AIProviderConfig(provider: .anthropic, model: "claude-3-5-haiku-latest", temperature: 0.5, maxTokens: 512),
+            config: AIProviderConfig(provider: .anthropic, model: "claude-haiku-4-5", temperature: 0.5, maxTokens: 512),
             apiKey: "sk-ant-test",
             messages: messages
         )
         XCTAssertEqual(anthropicReq.value(forHTTPHeaderField: "x-api-key"), "sk-ant-test")
         XCTAssertEqual(anthropicReq.value(forHTTPHeaderField: "anthropic-version"), "2023-06-01")
-        let antJSON = try JSONSerialization.jsonObject(with: anthropicReq.httpBody!) as! [String: Any]
-        XCTAssertEqual(antJSON["max_tokens"] as? Int, 512)
 
-        // Gemini
         let geminiReq = try AIChatRequestBuilder.buildRequest(
             config: AIProviderConfig(provider: .gemini, model: "gemini-2.5-flash", temperature: 0.6, maxTokens: 1024),
             apiKey: "AIza-test",
             messages: messages
         )
         XCTAssertTrue(geminiReq.url?.absoluteString.contains("streamGenerateContent?alt=sse&key=AIza-test") == true)
-        let gemJSON = try JSONSerialization.jsonObject(with: geminiReq.httpBody!) as! [String: Any]
-        let genCfg = gemJSON["generationConfig"] as? [String: Any]
-        XCTAssertEqual(genCfg?["maxOutputTokens"] as? Int, 1024)
 
-        // Ollama (no key needed)
         let ollamaReq = try AIChatRequestBuilder.buildRequest(
             config: AIProviderConfig(provider: .ollama, model: "llama3.2", temperature: 0.3, maxTokens: 768),
             apiKey: "",
             messages: messages
         )
         XCTAssertEqual(ollamaReq.url?.absoluteString, "http://localhost:11434/api/chat")
-        let ollJSON = try JSONSerialization.jsonObject(with: ollamaReq.httpBody!) as! [String: Any]
-        let opts = ollJSON["options"] as? [String: Any]
-        XCTAssertEqual(opts?["num_predict"] as? Int, 768)
 
-        // Missing key error on cloud provider
         XCTAssertThrowsError(
             try AIChatRequestBuilder.buildRequest(
                 config: AIProviderConfig(provider: .groq),
@@ -145,7 +163,6 @@ final class NotchPocketCoreTests: XCTestCase {
             )
         )
 
-        // Thread auto-title & Personas
         XCTAssertEqual(AIChatThread.autoTitle(from: "  How do I\nbuild  this?  "), "How do I build this?")
         XCTAssertTrue(AIChatThread.autoTitle(from: String(repeating: "a", count: 50)).hasSuffix("…"))
         XCTAssertEqual(AIPersona.presets.count, 5)

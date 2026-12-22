@@ -66,22 +66,28 @@ final class CalendarService {
     }
 
     private func loadEvents() {
-        let start = Calendar.current.startOfDay(for: Date())
-        let end = Calendar.current.date(byAdding: .day, value: 7, to: start) ?? start.addingTimeInterval(7 * 86400)
-        let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
-        let raw = store.events(matching: predicate).sorted { $0.startDate < $1.startDate }
-        events = raw.prefix(30).map { ev in
-            let hex = ev.calendar.color?.toHexString() ?? "#FF453A"
-            return CalendarEventSummary(
-                id: ev.eventIdentifier ?? UUID().uuidString,
-                title: ev.title ?? "Untitled Event",
-                startDate: ev.startDate,
-                endDate: ev.endDate,
-                isAllDay: ev.isAllDay,
-                location: ev.location,
-                calendarName: ev.calendar.title,
-                colorHex: hex
-            )
+        let storeRef = store
+        Task.detached(priority: .utility) { [weak self] in
+            let start = Calendar.current.startOfDay(for: Date())
+            let end = Calendar.current.date(byAdding: .day, value: 7, to: start) ?? start.addingTimeInterval(7 * 86400)
+            let predicate = storeRef.predicateForEvents(withStart: start, end: end, calendars: nil)
+            let raw = storeRef.events(matching: predicate).sorted { $0.startDate < $1.startDate }
+            let mapped = raw.prefix(30).map { ev in
+                let hex = ev.calendar.color?.toHexString() ?? "#FF453A"
+                return CalendarEventSummary(
+                    id: ev.eventIdentifier ?? UUID().uuidString,
+                    title: ev.title ?? "Untitled Event",
+                    startDate: ev.startDate,
+                    endDate: ev.endDate,
+                    isAllDay: ev.isAllDay,
+                    location: ev.location,
+                    calendarName: ev.calendar.title,
+                    colorHex: hex
+                )
+            }
+            await MainActor.run {
+                self?.events = mapped
+            }
         }
     }
 

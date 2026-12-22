@@ -54,6 +54,7 @@ private struct PersistedPreferences: Codable {
     var clipboardEnabled: Bool
     var screenTimeEnabled: Bool
     var openOnHover: Bool
+    var themeRaw: String?
 }
 
 @MainActor
@@ -61,6 +62,16 @@ private struct PersistedPreferences: Codable {
 final class AppState {
     private let prefsFile = "preferences.json"
     private let keepAwake = KeepAwakeManager()
+
+    var theme: AppThemeKind = .navy {
+        didSet {
+            NotchTheme.current = NotchTheme.palette(for: theme)
+            savePreferences()
+        }
+    }
+    var palette: NotchPalette {
+        NotchTheme.palette(for: theme)
+    }
 
     var visualPhase: NotchVisualPhase = .closed
     var isExpanded = false
@@ -115,13 +126,14 @@ final class AppState {
     var notchHeight: CGFloat = 32
     var expandedWidth: CGFloat = 676
     var expandedHeight: CGFloat = 476
-    var isCanvasMode = false
+    var isCanvasMode = true
     var toastMessage: String?
     private var toastTask: Task<Void, Never>?
 
     var onLayoutChanged: (() -> Void)?
     var onRequestCollapse: (() -> Void)?
     var onRequestFocus: (() -> Void)?
+    var onSetHiddenForCapture: ((Bool) -> Void)?
 
     // Services
     let tasks = TasksStore()
@@ -133,6 +145,9 @@ final class AppState {
     let screenTime = ScreenTimeService()
     let weather = WeatherService()
     let clipboard = ClipboardService()
+    let snippets = SnippetsStore()
+    let ocr = ScreenOCRService()
+    let audioBluetooth = AudioBluetoothService()
     let fileShelf = FileShelfService()
     let sounds = AmbientSoundService()
     let message = MessageStore()
@@ -149,7 +164,11 @@ final class AppState {
             clipboardEnabled = prefs.clipboardEnabled
             screenTimeEnabled = prefs.screenTimeEnabled
             openOnHover = prefs.openOnHover
+            if let raw = prefs.themeRaw, let savedTheme = AppThemeKind(rawValue: raw) {
+                theme = savedTheme
+            }
         }
+        NotchTheme.current = NotchTheme.palette(for: theme)
 
         clipboard.setEnabled(clipboardEnabled)
         screenTime.setEnabled(screenTimeEnabled)
@@ -199,6 +218,45 @@ final class AppState {
         Task { await aiChat.sendCurrentMessage() }
     }
 
+    func runScreenOCR(sendToAI: Bool = false) {
+        Task { @MainActor in
+            let text = await ocr.captureAreaAndRecognize { [weak self] hidden in
+                self?.onSetHiddenForCapture?(hidden)
+            }
+            if let text, !text.isEmpty {
+                if sendToAI {
+                    openTool(.aiChat)
+                    let sep = aiChat.inputText.isEmpty ? "" : "\n\n"
+                    aiChat.inputText += sep + text
+                    onRequestFocus?()
+                    showToast("OCR attached (\(text.count) chars)")
+                } else {
+                    showToast("OCR copied (\(text.count) chars)")
+                }
+            } else {
+                showToast("No text found")
+            }
+        }
+    }
+
+    func runClipboardOCR(sendToAI: Bool = false) {
+        Task { @MainActor in
+            if let text = await ocr.recognizeClipboardImage(), !text.isEmpty {
+                if sendToAI {
+                    openTool(.aiChat)
+                    let sep = aiChat.inputText.isEmpty ? "" : "\n\n"
+                    aiChat.inputText += sep + text
+                    onRequestFocus?()
+                    showToast("OCR attached (\(text.count) chars)")
+                } else {
+                    showToast("OCR copied (\(text.count) chars)")
+                }
+            } else {
+                showToast("No image text in clipboard")
+            }
+        }
+    }
+
     func showToast(_ text: String) {
         toastTask?.cancel()
         toastMessage = text
@@ -210,9 +268,11 @@ final class AppState {
         }
     }
 
+    /// Always invoked AFTER the expand spring settles so frames 1–12 remain 120fps.
     func onNotchExpanded() {
         nowPlaying.refreshIfNeeded()
         calendar.refreshIfAuthorized()
+        audioBluetooth.refreshAllIfStale()
         if selectedTool == .stats {
             systemStats.startPolling()
         }
@@ -240,7 +300,8 @@ final class AppState {
             isTallMode: isTallMode,
             clipboardEnabled: clipboardEnabled,
             screenTimeEnabled: screenTimeEnabled,
-            openOnHover: openOnHover
+            openOnHover: openOnHover,
+            themeRaw: theme.rawValue
         )
         AppStorageDirectory.save(prefs, to: prefsFile)
     }

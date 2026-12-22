@@ -3,6 +3,7 @@ import NotchPocketCore
 
 struct HomeToolView: View {
     @Bindable var appState: AppState
+    @Environment(\.notchPalette) private var palette
     @State private var newTaskTitle = ""
 
     private var todayString: String {
@@ -13,25 +14,28 @@ struct HomeToolView: View {
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 9) {
+            VStack(spacing: 8) {
                 // Row 1: Now Playing + Next Up
-                HStack(spacing: 9) {
+                HStack(spacing: 8) {
                     nowPlayingCard
                         .frame(maxWidth: .infinity)
                         .layoutPriority(1)
                     nextUpCard
-                        .frame(width: 218)
+                        .frame(width: 214)
                 }
-                .frame(height: 118)
+                .frame(height: 112)
 
-                // Row 2: Today's tasks
+                // Row 2: Compact Audio Output Switcher + AirPods / Bluetooth Battery Strip
+                audioAndDevicesStrip
+
+                // Row 3: Today's tasks
                 tasksCard
 
-                // Row 3: 2x2 Quick Tiles + Thought of the Day & Pace banner
-                HStack(alignment: .top, spacing: 9) {
+                // Row 4: 2x2 Apple-style Quick Tiles + Thought of the Day & Pace
+                HStack(alignment: .top, spacing: 8) {
                     quickTilesGrid
-                        .frame(width: 108)
-                    VStack(spacing: 8) {
+                        .frame(width: 112)
+                    VStack(spacing: 7) {
                         thoughtCard
                         paceBanner
                     }
@@ -43,33 +47,119 @@ struct HomeToolView: View {
         }
     }
 
-    private var nowPlayingCard: some View {
-        CraftedSurface(padding: 12, cornerRadius: 16, tint: appState.nowPlaying.isPlaying ? Color(hex: "#F5A623") : nil) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 11) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color(hex: "#6B4028"), Color(hex: "#231612")],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .shadow(color: Color.black.opacity(0.35), radius: 6, y: 2)
-                        if appState.nowPlaying.isPlaying {
-                            LiveEqualizerView(color: .white.opacity(0.95), barWidth: 3, maxHeight: 16)
-                        } else {
-                            Image(systemName: "music.note")
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.88))
+    private var audioAndDevicesStrip: some View {
+        let ab = appState.audioBluetooth
+        return CraftedSurface(padding: 7, cornerRadius: 12) {
+            HStack(spacing: 8) {
+                // 1-click Audio Output Switcher Menu
+                Menu {
+                    if ab.outputDevices.isEmpty {
+                        Text("No audio outputs found")
+                    } else {
+                        ForEach(ab.outputDevices) { dev in
+                            Button {
+                                ab.selectOutputDevice(dev.id)
+                                appState.showToast("Output: \(dev.name)")
+                            } label: {
+                                HStack {
+                                    Text(dev.name)
+                                    if dev.isDefault {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
                         }
                     }
-                    .frame(width: 48, height: 48)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6)
-                    )
+                    Divider()
+                    Button("Refresh Devices") {
+                        ab.refreshAllIfStale()
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: ab.currentOutput?.isBluetooth == true ? "airpodspro" : "speaker.wave.2.fill")
+                            .symbolRenderingMode(.hierarchical)
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.accent)
+                        Text(ab.currentOutput?.name ?? "Audio Output")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 7.5, weight: .semibold))
+                            .foregroundStyle(NotchTheme.tertiaryText)
+                    }
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3.5)
+                    .background(Capsule().fill(Color.white.opacity(0.07)))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize(horizontal: true, vertical: false)
+
+                Spacer(minLength: 4)
+
+                // Connected AirPods / Bluetooth Battery pills
+                if ab.bluetoothDevices.isEmpty {
+                    Text("No BT battery data")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(NotchTheme.tertiaryText)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(ab.bluetoothDevices.prefix(3)) { dev in
+                                HStack(spacing: 4) {
+                                    Image(systemName: dev.symbolName)
+                                        .symbolRenderingMode(.hierarchical)
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(batteryColor(dev.percent))
+                                    Text(shortDeviceName(dev.name))
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .foregroundStyle(NotchTheme.primaryText)
+                                        .lineLimit(1)
+                                    Text(dev.detailText)
+                                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(batteryColor(dev.percent))
+                                }
+                                .padding(.horizontal, 6.5)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(Color.white.opacity(0.06)))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func batteryColor(_ percent: Int?) -> Color {
+        guard let p = percent else { return NotchTheme.secondaryText }
+        if p <= 20 { return Color(hex: "#FF5C5C") }
+        if p <= 45 { return Color(hex: "#FFD60A") }
+        return Color(hex: "#30D158")
+    }
+
+    private func shortDeviceName(_ name: String) -> String {
+        let trimmed = name.replacingOccurrences(of: "’s ", with: " ")
+        return trimmed.count > 14 ? String(trimmed.prefix(13)) + "…" : trimmed
+    }
+
+    private var nowPlayingCard: some View {
+        CraftedSurface(padding: 11, cornerRadius: 15, tint: appState.nowPlaying.isPlaying ? palette.accent : nil) {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(palette.surfaceHoverTop)
+                        if appState.nowPlaying.isPlaying {
+                            LiveEqualizerView(color: palette.accent, barWidth: 2.8, maxHeight: 15)
+                        } else {
+                            Image(systemName: "music.note")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.85))
+                        }
+                    }
+                    .frame(width: 44, height: 44)
+                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(palette.specularStroke, lineWidth: 0.5))
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("NOW PLAYING")
@@ -77,30 +167,29 @@ struct HomeToolView: View {
                             .tracking(0.5)
                             .foregroundStyle(NotchTheme.tertiaryText)
                         Text(appState.nowPlaying.title)
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
                         Text(appState.nowPlaying.artist)
-                            .font(.system(size: 10.5))
+                            .font(.system(size: 10))
                             .foregroundStyle(NotchTheme.secondaryText)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
 
-                // Interactive Scrubber
-                HStack(spacing: 7) {
+                HStack(spacing: 6) {
                     Text(CountdownTimer.format(seconds: Int(appState.nowPlaying.position)))
                         .font(.system(size: 9, design: .monospaced))
                         .foregroundStyle(NotchTheme.tertiaryText)
-                        .frame(width: 30, alignment: .leading)
+                        .frame(width: 28, alignment: .leading)
                     CraftedSlider(
                         value: Binding(
                             get: { appState.nowPlaying.position },
                             set: { appState.nowPlaying.position = $0 }
                         ),
                         range: 0...max(1, appState.nowPlaying.duration),
-                        tint: .white,
+                        tint: palette.accent,
                         height: 4,
                         onEditingEnded: { target in
                             appState.nowPlaying.seek(to: target)
@@ -109,30 +198,29 @@ struct HomeToolView: View {
                     Text(CountdownTimer.format(seconds: Int(appState.nowPlaying.duration)))
                         .font(.system(size: 9, design: .monospaced))
                         .foregroundStyle(NotchTheme.tertiaryText)
-                        .frame(width: 30, alignment: .trailing)
+                        .frame(width: 28, alignment: .trailing)
                 }
 
-                // Playback controls
                 HStack(spacing: 14) {
                     Button { appState.nowPlaying.seek(by: -15) } label: {
                         Image(systemName: "gobackward.15")
-                            .font(.system(size: 12))
+                            .font(.system(size: 11.5))
                             .foregroundStyle(NotchTheme.secondaryText)
                     }
                     .buttonStyle(.plain)
 
                     Button { appState.nowPlaying.togglePlayPause() } label: {
                         Image(systemName: appState.nowPlaying.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.black)
-                            .frame(width: 26, height: 22)
-                            .background(Capsule().fill(.white))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white)
+                            .frame(width: 26, height: 21)
+                            .background(Capsule().fill(palette.accent))
                     }
                     .buttonStyle(.plain)
 
                     Button { appState.nowPlaying.seek(by: 15) } label: {
                         Image(systemName: "goforward.15")
-                            .font(.system(size: 12))
+                            .font(.system(size: 11.5))
                             .foregroundStyle(NotchTheme.secondaryText)
                     }
                     .buttonStyle(.plain)
@@ -141,14 +229,14 @@ struct HomeToolView: View {
 
                     Button { appState.nowPlaying.previousTrack() } label: {
                         Image(systemName: "backward.fill")
-                            .font(.system(size: 10))
+                            .font(.system(size: 9.5))
                             .foregroundStyle(NotchTheme.tertiaryText)
                     }
                     .buttonStyle(.plain)
 
                     Button { appState.nowPlaying.nextTrack() } label: {
                         Image(systemName: "forward.fill")
-                            .font(.system(size: 10))
+                            .font(.system(size: 9.5))
                             .foregroundStyle(NotchTheme.tertiaryText)
                     }
                     .buttonStyle(.plain)
@@ -161,8 +249,8 @@ struct HomeToolView: View {
         Button {
             appState.openTool(.calendar)
         } label: {
-            CraftedSurface(padding: 12, cornerRadius: 16, interactive: true) {
-                VStack(alignment: .leading, spacing: 7) {
+            CraftedSurface(padding: 11, cornerRadius: 15, interactive: true) {
+                VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("NEXT UP")
                             .font(.system(size: 8.5, weight: .bold))
@@ -170,7 +258,7 @@ struct HomeToolView: View {
                             .foregroundStyle(NotchTheme.tertiaryText)
                         Spacer()
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(NotchTheme.tertiaryText)
                     }
 
@@ -178,14 +266,14 @@ struct HomeToolView: View {
                         HStack(alignment: .top, spacing: 8) {
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(Color(hex: event.colorHex))
-                                .frame(width: 3, height: 52)
+                                .frame(width: 3, height: 48)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(event.title)
-                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .lineLimit(1)
                                 Text(formatEventTime(event.startDate, allDay: event.isAllDay))
-                                    .font(.system(size: 10.5))
+                                    .font(.system(size: 10))
                                     .foregroundStyle(NotchTheme.secondaryText)
                                 Text("From \(event.calendarName)")
                                     .font(.system(size: 9.5))
@@ -195,17 +283,17 @@ struct HomeToolView: View {
                         }
                     } else if appState.calendar.isEventsAuthorized {
                         Text("Clear schedule")
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.white)
                         Text("No upcoming events in 7 days.")
-                            .font(.system(size: 10.5))
+                            .font(.system(size: 10))
                             .foregroundStyle(NotchTheme.tertiaryText)
                     } else {
                         Text("Connect Calendar")
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.white)
                         Text("Click to allow EventKit access")
-                            .font(.system(size: 10.5))
+                            .font(.system(size: 10))
                             .foregroundStyle(NotchTheme.tertiaryText)
                     }
                     Spacer(minLength: 0)
@@ -217,42 +305,40 @@ struct HomeToolView: View {
     }
 
     private var tasksCard: some View {
-        CraftedSurface(padding: 12, cornerRadius: 16) {
-            VStack(alignment: .leading, spacing: 8) {
+        CraftedSurface(padding: 10, cornerRadius: 15) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Text("Today's tasks")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.white)
                     Text(todayString)
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 10))
                         .foregroundStyle(NotchTheme.tertiaryText)
                     Spacer()
                     Text("To do \(appState.tasks.todoCount)")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2.5)
-                        .background(Capsule().fill(Color.white.opacity(0.11)))
+                        .padding(.horizontal, 7.5)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(palette.accent.opacity(0.28)))
                     Text("Done \(appState.tasks.doneCount)")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(NotchTheme.secondaryText)
                 }
 
-                ForEach(appState.tasks.todayItems.prefix(3)) { task in
+                ForEach(appState.tasks.todayItems.prefix(2)) { task in
                     HStack(spacing: 8) {
                         Button {
-                            withAnimation(.spring(response: 0.25, dampingFraction: 0.78)) {
-                                appState.tasks.toggle(task.id)
-                            }
+                            appState.tasks.toggle(task.id)
                         } label: {
                             Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 14))
+                                .font(.system(size: 13.5))
                                 .foregroundStyle(task.isDone ? Color(hex: "#34C759") : NotchTheme.secondaryText)
                         }
                         .buttonStyle(.plain)
 
                         Text(task.title)
-                            .font(.system(size: 12))
+                            .font(.system(size: 11.5))
                             .foregroundStyle(task.isDone ? NotchTheme.tertiaryText : NotchTheme.primaryText)
                             .strikethrough(task.isDone)
                             .lineLimit(1)
@@ -265,80 +351,81 @@ struct HomeToolView: View {
                             appState.showToast("Timer started (\(mins)m)")
                         } label: {
                             Image(systemName: "play.fill")
-                                .font(.system(size: 9))
+                                .font(.system(size: 8.5))
                                 .foregroundStyle(NotchTheme.secondaryText)
-                                .frame(width: 21, height: 21)
+                                .frame(width: 20, height: 20)
                                 .background(Circle().fill(Color.white.opacity(0.07)))
                         }
                         .buttonStyle(.plain)
-                        .help("Start focus timer")
 
                         Button {
-                            appState.askAI(prompt: "Help me break down and complete this task concisely: \(task.title)")
+                            appState.askAI(prompt: "Help me break down this task concisely: \(task.title)")
                         } label: {
                             Image(systemName: "sparkles")
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(Color(hex: "#D97757"))
-                                .frame(width: 21, height: 21)
-                                .background(Circle().fill(Color(hex: "#D97757").opacity(0.16)))
+                                .font(.system(size: 9))
+                                .foregroundStyle(palette.accent)
+                                .frame(width: 20, height: 20)
+                                .background(Circle().fill(palette.accent.opacity(0.16)))
                         }
                         .buttonStyle(.plain)
-                        .help("Send to Quick AI Chat")
                     }
-                    .padding(.vertical, 1)
                 }
 
                 HStack(spacing: 7) {
                     Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(NotchTheme.tertiaryText)
                     TextField("Add a task…", text: $newTaskTitle)
                         .textFieldStyle(.plain)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.white)
-                        .onTapGesture {
-                            appState.onRequestFocus?()
-                        }
+                        .onTapGesture { appState.onRequestFocus?() }
                         .onSubmit {
                             let title = newTaskTitle
                             newTaskTitle = ""
                             appState.tasks.add(title: title)
                         }
                 }
-                .padding(.top, 2)
             }
         }
     }
 
     private var quickTilesGrid: some View {
-        let tiles: [NotchTool] = [.aiChat, .files, .clipboard, .stats]
-        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 7), GridItem(.flexible(), spacing: 7)], spacing: 7) {
-            ForEach(tiles) { tool in
+        let tiles: [(NotchTool, String)] = [(.aiChat, "AI"), (.files, "Shelf"), (.clipboard, "Clip"), (.stats, "Stats")]
+        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+            ForEach(tiles, id: \.0.id) { tool, label in
                 Button {
                     appState.openTool(tool)
                 } label: {
-                    CraftedSurface(padding: 0, cornerRadius: 13, interactive: true) {
-                        ToolGlyph(tool: tool, size: 28, isSelected: false)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 49)
+                    CraftedSurface(padding: 6, cornerRadius: 12, interactive: true) {
+                        VStack(spacing: 2) {
+                            Image(systemName: tool.symbolName)
+                                .symbolRenderingMode(.hierarchical)
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(palette.accent)
+                            Text(label)
+                                .font(.system(size: 8.5, weight: .medium))
+                                .foregroundStyle(NotchTheme.secondaryText)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
                     }
                 }
                 .buttonStyle(.plain)
-                .help(tool.title)
             }
         }
     }
 
     private var thoughtCard: some View {
         let quote = QuotesProvider.thoughtOfTheDay()
-        return CraftedSurface(padding: 11, cornerRadius: 15) {
-            VStack(alignment: .leading, spacing: 4) {
+        return CraftedSurface(padding: 10, cornerRadius: 13) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text("THOUGHT OF THE DAY")
-                    .font(.system(size: 8.5, weight: .bold))
+                    .font(.system(size: 8, weight: .bold))
                     .tracking(0.5)
                     .foregroundStyle(NotchTheme.tertiaryText)
                 Text(quote.text)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(NotchTheme.primaryText)
                     .lineLimit(2)
             }
@@ -352,13 +439,13 @@ struct HomeToolView: View {
             doneCount: appState.tasks.doneCount,
             activeTimers: appState.timers.runningTimers.count
         )
-        return CraftedSurface(padding: 9, cornerRadius: 13) {
+        return CraftedSurface(padding: 8, cornerRadius: 12) {
             HStack(spacing: 6) {
                 Image(systemName: "sun.max.fill")
-                    .font(.system(size: 11))
+                    .font(.system(size: 10.5))
                     .foregroundStyle(Color(hex: "#FFD60A"))
                 Text(message)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(NotchTheme.primaryText)
                     .lineLimit(1)
                 Spacer()

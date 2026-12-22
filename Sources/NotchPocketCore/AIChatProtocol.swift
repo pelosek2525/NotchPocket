@@ -37,12 +37,12 @@ public enum AIProviderKind: String, CaseIterable, Identifiable, Codable, Sendabl
 
     public var suggestedModels: [String] {
         switch self {
-        case .openai: return ["gpt-4o-mini", "gpt-4o", "o4-mini"]
-        case .anthropic: return ["claude-3-5-haiku-latest", "claude-sonnet-4-20250514"]
-        case .gemini: return ["gemini-2.5-flash", "gemini-2.5-pro"]
-        case .openrouter: return ["openai/gpt-4o-mini", "anthropic/claude-3.5-sonnet", "google/gemini-2.5-flash"]
+        case .openai: return ["gpt-4.1-mini", "gpt-4o-mini", "gpt-4o", "o4-mini"]
+        case .anthropic: return ["claude-sonnet-4-5", "claude-haiku-4-5", "claude-3-5-haiku-latest"]
+        case .gemini: return ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"]
+        case .openrouter: return ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-5", "google/gemini-2.5-flash"]
         case .groq: return ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
-        case .ollama: return ["llama3.2", "qwen2.5:3b", "mistral"]
+        case .ollama: return ["llama3.2", "qwen2.5:7b", "mistral"]
         case .custom: return ["gpt-4o-mini"]
         }
     }
@@ -469,3 +469,75 @@ public enum AIChatSSEParser {
         }
     }
 }
+
+public enum AIChatErrorParser {
+    /// Extracts a clean, human-readable error message from OpenAI, Anthropic, Gemini (object or array), Groq, OpenRouter, or Ollama error responses.
+    public static func parse(statusCode: Int, rawBody: String) -> String {
+        let trimmed = rawBody.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let data = trimmed.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) {
+            if let dict = obj as? [String: Any], let msg = extractMessage(from: dict) {
+                return "HTTP \(statusCode): \(msg)"
+            }
+            if let arr = obj as? [[String: Any]], let first = arr.first, let msg = extractMessage(from: first) {
+                return "HTTP \(statusCode): \(msg)"
+            }
+        }
+        if trimmed.isEmpty {
+            return "HTTP \(statusCode): Request failed."
+        }
+        let collapsed = trimmed
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return "HTTP \(statusCode): \(String(collapsed.prefix(320)))"
+    }
+
+    private static func extractMessage(from dict: [String: Any]) -> String? {
+        if let errDict = dict["error"] as? [String: Any] {
+            if let msg = errDict["message"] as? String, !msg.isEmpty {
+                return msg
+            }
+            if let status = errDict["status"] as? String, !status.isEmpty {
+                return status
+            }
+        }
+        if let errStr = dict["error"] as? String, !errStr.isEmpty {
+            return errStr
+        }
+        if let msg = dict["message"] as? String, !msg.isEmpty {
+            return msg
+        }
+        if let detail = dict["detail"] as? String, !detail.isEmpty {
+            return detail
+        }
+        return nil
+    }
+}
+
+public enum AIModelsEndpointParser {
+    public static func parseModelIDs(data: Data, provider: AIProviderKind) -> [String] {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return []
+        }
+        switch provider {
+        case .gemini:
+            guard let models = json["models"] as? [[String: Any]] else { return [] }
+            return models.compactMap { entry -> String? in
+                guard let name = entry["name"] as? String else { return nil }
+                if let methods = entry["supportedGenerationMethods"] as? [String],
+                   !methods.contains("generateContent") {
+                    return nil
+                }
+                return name.hasPrefix("models/") ? String(name.dropFirst(7)) : name
+            }
+        case .ollama:
+            guard let models = json["models"] as? [[String: Any]] else { return [] }
+            return models.compactMap { $0["name"] as? String }
+        case .openai, .openrouter, .groq, .anthropic, .custom:
+            guard let items = json["data"] as? [[String: Any]] else { return [] }
+            return items.compactMap { $0["id"] as? String }
+        }
+    }
+}
+

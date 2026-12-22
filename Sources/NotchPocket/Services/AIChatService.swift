@@ -5,12 +5,12 @@ import NotchPocketCore
 private struct PersistedAIConfig: Codable {
     var provider: AIProviderKind
     var modelsByProvider: [String: String]
+    var customModelsByProvider: [String: [String]]?
     var baseURLsByProvider: [String: String]
     var selectedPersonaID: String?
     var customSystemPrompt: String?
     var temperature: Double?
     var maxTokens: Int?
-    // Legacy compatibility
     var systemPrompt: String?
 }
 
@@ -25,10 +25,12 @@ final class AIChatService {
     var selectedProvider: AIProviderKind = .openai {
         didSet {
             apiKeyDraft = KeychainHelper.loadAPIKey(for: selectedProvider.rawValue)
+            errorMessage = nil
             persistConfig()
         }
     }
     var modelsByProvider: [String: String] = [:] { didSet { persistConfig() } }
+    var customModelsByProvider: [String: [String]] = [:] { didSet { persistConfig() } }
     var baseURLsByProvider: [String: String] = [:] { didSet { persistConfig() } }
     var selectedPersonaID: String = "concise" { didSet { persistConfig() } }
     var customSystemPrompt: String = AIPersona.presets[0].systemPrompt { didSet { persistConfig() } }
@@ -40,6 +42,8 @@ final class AIChatService {
     var activeThreadID: UUID?
     var inputText: String = ""
     var isStreaming = false
+    var isFetchingModels = false
+    var modelsFetchStatus: String?
     var errorMessage: String?
 
     private var streamTask: Task<Void, Never>?
@@ -48,6 +52,7 @@ final class AIChatService {
         if let saved = AppStorageDirectory.load(PersistedAIConfig.self, from: configFile) {
             selectedProvider = saved.provider
             modelsByProvider = saved.modelsByProvider
+            customModelsByProvider = saved.customModelsByProvider ?? [:]
             baseURLsByProvider = saved.baseURLsByProvider
             selectedPersonaID = saved.selectedPersonaID ?? "concise"
             customSystemPrompt = saved.customSystemPrompt ?? saved.systemPrompt ?? AIPersona.presets[0].systemPrompt
@@ -92,7 +97,9 @@ final class AIChatService {
 
     var currentModel: String {
         get {
-            modelsByProvider[selectedProvider.rawValue] ?? selectedProvider.suggestedModels.first ?? "gpt-4o-mini"
+            modelsByProvider[selectedProvider.rawValue]
+                ?? availableModels(for: selectedProvider).first
+                ?? "gpt-4.1-mini"
         }
         set {
             modelsByProvider[selectedProvider.rawValue] = newValue
@@ -112,6 +119,121 @@ final class AIChatService {
         !selectedProvider.requiresAPIKey || !KeychainHelper.loadAPIKey(for: selectedProvider.rawValue).isEmpty
     }
 
+    /// Merges permanently saved custom models + built-in suggested models (deduplicated, preserving order).
+    func availableModels(for provider: AIProviderKind) -> [String] {
+        let custom = customModelsByProvider[provider.rawValue] ?? []
+        var seen = Set<String>()
+        var combined: [String] = []
+        for id in custom + provider.suggestedModels {
+            let clean = id.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty && seen.insert(clean).inserted {
+                combined.append(clean)
+            }
+        }
+        if let selected = modelsByProvider[provider.rawValue], !selected.isEmpty, seen.insert(selected).inserted {
+            combined.insert(selected, at: 0)
+        }
+        return combined
+    }
+
+    func customModels(for provider: AIProviderKind) -> [String] {
+        customModelsByProvider[provider.rawValue] ?? []
+    }
+
+    func addCustomModel(_ modelID: String) {
+        let clean = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        var list = customModelsByProvider[selectedProvider.rawValue] ?? []
+        list.removeAll { $0 == clean }
+        list.insert(clean, at: 0)
+        customModelsByProvider[selectedProvider.rawValue] = list
+        currentModel = clean
+        modelsFetchStatus = "Saved \(clean)"
+    }
+
+    func removeCustomModel(_ modelID: String) {
+        var list = customModelsByProvider[selectedProvider.rawValue] ?? []
+        list.removeAll { $0 == modelID }
+        customModelsByProvider[selectedProvider.rawValue] = list
+        if currentModel == modelID {
+            currentModel = availableModels(for: selectedProvider).first ?? ""
+        }
+    }
+
+    func fetchLiveModels() async {
+        guard !isFetchingModels else { return }
+        let provider = selectedProvider
+        let apiKey = KeychainHelper.loadAPIKey(for: provider.rawValue)
+        if provider.requiresAPIKey && apiKey.isEmpty {
+            modelsFetchStatus = "Save an API key first."
+            return
+        }
+
+        let urlString: String
+        switch provider {
+        case .openai: urlString = "https://api.openai.com/v1/models"
+        case .openrouter: urlString = "https://openrouter.ai/api/v1/models"
+        case .groq: urlString = "https://api.groq.com/openai/v1/models"
+        case .anthropic: urlString = "https://api.anthropic.com/v1/models"
+        case .gemini:
+            let encoded = apiKey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? apiKey
+            urlString = "https://generativelanguage.googleapis.com/v1beta/models?key=\(encoded)"
+        case .ollama: urlString = "http://localhost:11434/api/tags"
+        case .custom:
+            let base = currentBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if base.hasSuffix("/chat/completions") {
+                urlString = String(base.dropLast("/chat/completions".count)) + "/models"
+            } else {
+                modelsFetchStatus = "Add model ID manually for Custom API."
+                return
+            }
+        }
+        guard let url = URL(string: urlString) else {
+            modelsFetchStatus = "Invalid models URL."
+            return
+        }
+
+        isFetchingModels = true
+        modelsFetchStatus = "Fetching…"
+        defer { isFetchingModels = false }
+
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 15
+        if provider == .anthropic {
+            req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+            req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        } else if provider != .gemini && provider != .ollama && !apiKey.isEmpty {
+            req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        }
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                let raw = String(data: data, encoding: .utf8) ?? ""
+                modelsFetchStatus = AIChatErrorParser.parse(statusCode: http.statusCode, rawBody: raw)
+                return
+            }
+            let parsed = AIModelsEndpointParser.parseModelIDs(data: data, provider: provider)
+            guard !parsed.isEmpty else {
+                modelsFetchStatus = "No compatible models returned."
+                return
+            }
+            // Merge top fetched models ahead of defaults without losing user's manual entries
+            let existing = customModelsByProvider[provider.rawValue] ?? []
+            var seen = Set<String>()
+            var merged: [String] = []
+            for id in existing + parsed.prefix(25) {
+                if seen.insert(id).inserted {
+                    merged.append(id)
+                }
+            }
+            customModelsByProvider[provider.rawValue] = merged
+            modelsFetchStatus = "Loaded \(parsed.count) model(s)"
+        } catch {
+            modelsFetchStatus = error.localizedDescription
+        }
+    }
+
     func saveAPIKey() {
         KeychainHelper.saveAPIKey(apiKeyDraft, for: selectedProvider.rawValue)
         errorMessage = nil
@@ -119,7 +241,6 @@ final class AIChatService {
 
     func newThread() {
         cancelStreaming()
-        // If current active thread is already empty, just reuse it
         if let idx = activeThreadIndex, threads[idx].messages.isEmpty {
             errorMessage = nil
             return
@@ -170,10 +291,6 @@ final class AIChatService {
         persistThreads()
     }
 
-    func clearChat() {
-        newThread()
-    }
-
     func cancelStreaming() {
         streamTask?.cancel()
         streamTask = nil
@@ -201,7 +318,6 @@ final class AIChatService {
         threads[threadIdx].messages.append(AIChatMessage(role: .user, content: prompt))
         trimMessages(inThreadAt: threadIdx)
 
-        // Move active thread to top
         let moved = threads.remove(at: threadIdx)
         threads.insert(moved, at: 0)
         persistThreads()
@@ -264,10 +380,16 @@ final class AIChatService {
                     var bodyData = Data()
                     for try await byte in bytes {
                         bodyData.append(byte)
-                        if bodyData.count > 1024 { break }
+                        if bodyData.count > 8192 { break }
                     }
-                    let msg = String(data: bodyData, encoding: .utf8) ?? "Request failed"
-                    throw AIChatError.httpError(statusCode: http.statusCode, message: String(msg.prefix(240)))
+                    let rawBody = String(data: bodyData, encoding: .utf8) ?? ""
+                    let cleanMessage = AIChatErrorParser.parse(statusCode: http.statusCode, rawBody: rawBody)
+                    self.errorMessage = cleanMessage
+                    if let ti = self.threads.firstIndex(where: { $0.id == threadID }),
+                       let mi = self.threads[ti].messages.firstIndex(where: { $0.id == assistantID }) {
+                        self.threads[ti].messages.remove(at: mi)
+                    }
+                    return
                 }
 
                 for try await line in bytes.lines {
@@ -284,7 +406,7 @@ final class AIChatService {
                    self.threads[ti].messages[mi].content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     self.threads[ti].messages.remove(at: mi)
                     if !Task.isCancelled {
-                        self.errorMessage = "Empty response received from \(provider.displayName)."
+                        self.errorMessage = "Empty response from \(provider.displayName) (\(config.model))."
                     }
                 }
             } catch is CancellationError {
@@ -324,6 +446,7 @@ final class AIChatService {
         let payload = PersistedAIConfig(
             provider: selectedProvider,
             modelsByProvider: modelsByProvider,
+            customModelsByProvider: customModelsByProvider,
             baseURLsByProvider: baseURLsByProvider,
             selectedPersonaID: selectedPersonaID,
             customSystemPrompt: customSystemPrompt,

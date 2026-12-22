@@ -2,24 +2,113 @@ import AppKit
 import SwiftUI
 import NotchPocketCore
 
+struct NotchPalette {
+    let kind: AppThemeKind
+    let shellTop: Color
+    let shellMid: Color
+    let shellBottom: Color
+    let surfaceTop: Color
+    let surfaceBottom: Color
+    let surfaceHoverTop: Color
+    let surfaceHoverBottom: Color
+    let borderTop: Color
+    let borderBottom: Color
+    let accent: Color
+
+    var shellGradient: LinearGradient {
+        LinearGradient(
+            colors: [shellTop, shellMid, shellBottom],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    var specularStroke: LinearGradient {
+        LinearGradient(
+            colors: [borderTop, borderBottom],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    static let navy = NotchPalette(
+        kind: .navy,
+        shellTop: Color(hex: "#070F1E"),
+        shellMid: Color(hex: "#0C1930"),
+        shellBottom: Color(hex: "#102344"),
+        surfaceTop: Color(hex: "#1B3159").opacity(0.60),
+        surfaceBottom: Color(hex: "#142647").opacity(0.42),
+        surfaceHoverTop: Color(hex: "#243E6E").opacity(0.72),
+        surfaceHoverBottom: Color(hex: "#1B3159").opacity(0.55),
+        borderTop: Color(hex: "#8BB8FF").opacity(0.24),
+        borderBottom: Color(hex: "#8BB8FF").opacity(0.06),
+        accent: Color(hex: "#4DA3FF")
+    )
+
+    static let graphite = NotchPalette(
+        kind: .graphite,
+        shellTop: Color(hex: "#141820"),
+        shellMid: Color(hex: "#181D26"),
+        shellBottom: Color(hex: "#1D2430"),
+        surfaceTop: Color.white.opacity(0.085),
+        surfaceBottom: Color.white.opacity(0.045),
+        surfaceHoverTop: Color.white.opacity(0.12),
+        surfaceHoverBottom: Color.white.opacity(0.07),
+        borderTop: Color.white.opacity(0.18),
+        borderBottom: Color.white.opacity(0.05),
+        accent: Color(hex: "#64B5F6")
+    )
+
+    static let obsidian = NotchPalette(
+        kind: .obsidian,
+        shellTop: Color(hex: "#050507"),
+        shellMid: Color(hex: "#08080B"),
+        shellBottom: Color(hex: "#0C0C10"),
+        surfaceTop: Color.white.opacity(0.065),
+        surfaceBottom: Color.white.opacity(0.032),
+        surfaceHoverTop: Color.white.opacity(0.10),
+        surfaceHoverBottom: Color.white.opacity(0.055),
+        borderTop: Color.white.opacity(0.15),
+        borderBottom: Color.white.opacity(0.04),
+        accent: Color(hex: "#64D2FF")
+    )
+}
+
+private struct NotchPaletteKey: EnvironmentKey {
+    static let defaultValue: NotchPalette = .navy
+}
+
+extension EnvironmentValues {
+    var notchPalette: NotchPalette {
+        get { self[NotchPaletteKey.self] }
+        set { self[NotchPaletteKey.self] = newValue }
+    }
+}
+
 enum NotchTheme {
-    static let shellBackground = Color(hex: "#040406")
-    static let surfaceTop = Color.white.opacity(0.065)
-    static let surfaceBottom = Color.white.opacity(0.032)
-    static let controlFill = Color.white.opacity(0.075)
-    static let controlHover = Color.white.opacity(0.12)
+    @MainActor static var current: NotchPalette = .navy
+
+    static func palette(for kind: AppThemeKind) -> NotchPalette {
+        switch kind {
+        case .navy: return .navy
+        case .graphite: return .graphite
+        case .obsidian: return .obsidian
+        }
+    }
+
+    static var shellBackground: Color { Color(hex: "#0B172C") }
+    static let cardBackground = Color.white.opacity(0.055)
+    static let controlBackground = Color.white.opacity(0.09)
+    static let border = Color.white.opacity(0.08)
+    static let borderStrong = Color.white.opacity(0.15)
+    static let primaryText = Color.white.opacity(0.95)
+    static let secondaryText = Color.white.opacity(0.65)
+    static let tertiaryText = Color.white.opacity(0.42)
     static let specularStroke = LinearGradient(
-        colors: [Color.white.opacity(0.15), Color.white.opacity(0.05), Color.white.opacity(0.03)],
+        colors: [Color(hex: "#8BB8FF").opacity(0.20), Color(hex: "#8BB8FF").opacity(0.05)],
         startPoint: .top,
         endPoint: .bottom
     )
-    static let cardBackground = Color.white.opacity(0.048)
-    static let controlBackground = Color.white.opacity(0.085)
-    static let border = Color.white.opacity(0.07)
-    static let borderStrong = Color.white.opacity(0.14)
-    static let primaryText = Color.white.opacity(0.95)
-    static let secondaryText = Color.white.opacity(0.62)
-    static let tertiaryText = Color.white.opacity(0.38)
 }
 
 extension Color {
@@ -29,12 +118,13 @@ extension Color {
     }
 }
 
-/// Apple-like dark glass squircle surface with top-lit specular hairline bevel.
+/// Frosted dark-glass card reacting live to the active Midnight Navy / Graphite / Obsidian palette.
 struct CraftedSurface<Content: View>: View {
     var padding: CGFloat = 12
-    var cornerRadius: CGFloat = 15
+    var cornerRadius: CGFloat = 14
     var tint: Color? = nil
     var interactive: Bool = false
+    @Environment(\.notchPalette) private var palette
     @State private var isHovered = false
     @ViewBuilder var content: () -> Content
 
@@ -42,36 +132,34 @@ struct CraftedSurface<Content: View>: View {
         content()
             .padding(padding)
             .background {
-                ZStack {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    isHovered && interactive ? Color.white.opacity(0.09) : NotchTheme.surfaceTop,
-                                    isHovered && interactive ? Color.white.opacity(0.05) : NotchTheme.surfaceBottom
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                isHovered && interactive ? palette.surfaceHoverTop : palette.surfaceTop,
+                                isHovered && interactive ? palette.surfaceHoverBottom : palette.surfaceBottom
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
                         )
-                    if let tint {
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .fill(tint.opacity(0.08))
-                    }
+                    )
+                if let tint {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(tint.opacity(0.09))
                 }
             }
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(
                         isHovered && interactive
-                            ? AnyShapeStyle(Color.white.opacity(0.20))
-                            : AnyShapeStyle(NotchTheme.specularStroke),
-                        lineWidth: 0.65
+                            ? AnyShapeStyle(palette.borderTop.opacity(1.2))
+                            : AnyShapeStyle(palette.specularStroke),
+                        lineWidth: 0.6
                     )
             )
             .onHover { hovering in
                 if interactive {
-                    withAnimation(.easeOut(duration: 0.14)) {
+                    withAnimation(.easeOut(duration: 0.12)) {
                         isHovered = hovering
                     }
                 }
@@ -79,7 +167,6 @@ struct CraftedSurface<Content: View>: View {
     }
 }
 
-/// Backwards-compatible alias styled with CraftedSurface.
 struct NotchCard<Content: View>: View {
     var padding: CGFloat = 11
     var cornerRadius: CGFloat = 14
@@ -90,7 +177,7 @@ struct NotchCard<Content: View>: View {
     }
 }
 
-/// Smooth sliding-pill segmented control using matchedGeometryEffect.
+/// Sliding-pill segmented control using matchedGeometryEffect.
 struct CraftedSegmentedControl<Option: Hashable>: View {
     let options: [(Option, String)]
     @Binding var selection: Option
@@ -102,7 +189,7 @@ struct CraftedSegmentedControl<Option: Hashable>: View {
             ForEach(Array(options.enumerated()), id: \.offset) { _, pair in
                 let isSelected = (selection == pair.0)
                 Button {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
                         selection = pair.0
                     }
                 } label: {
@@ -128,23 +215,17 @@ struct CraftedSegmentedControl<Option: Hashable>: View {
             }
         }
         .padding(2.5)
-        .background(
-            Capsule(style: .continuous)
-                .fill(Color.white.opacity(0.055))
-        )
-        .overlay(
-            Capsule(style: .continuous)
-                .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
-        )
+        .background(Capsule(style: .continuous).fill(Color.white.opacity(0.06)))
+        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5))
     }
 }
 
-/// Control Center-style interactive rounded capsule slider.
+/// Control Center-style interactive capsule slider.
 struct CraftedSlider: View {
     @Binding var value: Double
     var range: ClosedRange<Double> = 0...1
     var tint: Color = .white
-    var height: CGFloat = 10
+    var height: CGFloat = 9
     var onEditingEnded: ((Double) -> Void)? = nil
 
     @State private var isDragging = false
@@ -159,17 +240,10 @@ struct CraftedSlider: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule(style: .continuous)
-                    .fill(Color.white.opacity(0.12))
+                    .fill(Color.white.opacity(0.13))
                 Capsule(style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [tint.opacity(0.85), tint],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
+                    .fill(tint)
                     .frame(width: max(height, geo.size.width * normalized))
-                    .shadow(color: isDragging ? tint.opacity(0.35) : .clear, radius: 5)
             }
             .frame(height: isDragging ? height + 2 : height)
             .frame(maxHeight: .infinity, alignment: .center)
@@ -186,58 +260,38 @@ struct CraftedSlider: View {
                         onEditingEnded?(value)
                     }
             )
-            .animation(.spring(response: 0.2, dampingFraction: 0.8), value: isDragging)
+            .animation(.easeOut(duration: 0.12), value: isDragging)
         }
         .frame(height: max(16, height + 6))
     }
 }
 
-/// Rich macOS app-icon style gradient squircle glyph with soft glass top sheen.
+/// Clean modern Apple SF Symbol icon (hierarchical monochrome/tinted macOS toolbar style — zero glossy boxes or drop shadows).
 struct ToolGlyph: View {
     let tool: NotchTool
     var size: CGFloat = 26
     var isSelected: Bool = false
+    var isHovered: Bool = false
+    @Environment(\.notchPalette) private var palette
 
     var body: some View {
-        let accent = Color(hex: tool.accentHex)
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+            RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
                 .fill(
-                    LinearGradient(
-                        colors: [
-                            accent.opacity(isSelected ? 0.95 : 0.78),
-                            accent.opacity(isSelected ? 0.68 : 0.46)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.28), Color.clear],
-                        startPoint: .top,
-                        endPoint: .center
-                    )
+                    isSelected
+                        ? palette.accent.opacity(0.24)
+                        : (isHovered ? Color.white.opacity(0.10) : Color.clear)
                 )
             Image(systemName: tool.symbolName)
-                .font(.system(size: size * 0.48, weight: .semibold))
-                .foregroundStyle(.white)
-                .shadow(color: Color.black.opacity(0.28), radius: 1, y: 0.5)
+                .symbolRenderingMode(.hierarchical)
+                .font(.system(size: size * 0.56, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? palette.accent : Color.white.opacity(isHovered ? 0.96 : 0.70))
         }
         .frame(width: size, height: size)
         .overlay(
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [Color.white.opacity(isSelected ? 0.55 : 0.28), Color.white.opacity(0.06)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 0.6
-                )
+            RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
+                .strokeBorder(isSelected ? palette.accent.opacity(0.45) : Color.clear, lineWidth: 0.6)
         )
-        .shadow(color: isSelected ? accent.opacity(0.42) : Color.black.opacity(0.22), radius: isSelected ? 5 : 2, y: 1)
     }
 }
 
@@ -267,7 +321,6 @@ struct CraftedTextView: NSViewRepresentable {
     @Binding var text: String
     var font: NSFont = .systemFont(ofSize: 12.5, weight: .regular)
     var textColor: NSColor = NSColor.white.withAlphaComponent(0.92)
-    var placeholder: String = ""
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
