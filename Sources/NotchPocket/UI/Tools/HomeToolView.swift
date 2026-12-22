@@ -13,24 +13,24 @@ struct HomeToolView: View {
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 8) {
-                // Row 1: Now Playing (62%) + Next Up (38%)
-                HStack(spacing: 8) {
+            VStack(spacing: 9) {
+                // Row 1: Now Playing + Next Up
+                HStack(spacing: 9) {
                     nowPlayingCard
                         .frame(maxWidth: .infinity)
                         .layoutPriority(1)
                     nextUpCard
-                        .frame(width: 214)
+                        .frame(width: 218)
                 }
-                .frame(height: 112)
+                .frame(height: 118)
 
                 // Row 2: Today's tasks
                 tasksCard
 
-                // Row 3: 2x2 Quick tiles + Thought of the Day / Pace banner
-                HStack(alignment: .top, spacing: 8) {
+                // Row 3: 2x2 Quick Tiles + Thought of the Day & Pace banner
+                HStack(alignment: .top, spacing: 9) {
                     quickTilesGrid
-                        .frame(width: 100)
+                        .frame(width: 108)
                     VStack(spacing: 8) {
                         thoughtCard
                         paceBanner
@@ -38,37 +38,47 @@ struct HomeToolView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 15)
             .padding(.vertical, 2)
         }
     }
 
     private var nowPlayingCard: some View {
-        NotchCard(padding: 11) {
+        CraftedSurface(padding: 12, cornerRadius: 16, tint: appState.nowPlaying.isPlaying ? Color(hex: "#F5A623") : nil) {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [Color(hex: "#5A3825"), Color(hex: "#1E1410")],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
+                HStack(spacing: 11) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color(hex: "#6B4028"), Color(hex: "#231612")],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
                             )
-                        )
-                        .frame(width: 46, height: 46)
-                        .overlay(
-                            Image(systemName: appState.nowPlaying.isPlaying ? "waveform" : "music.note")
+                            .shadow(color: Color.black.opacity(0.35), radius: 6, y: 2)
+                        if appState.nowPlaying.isPlaying {
+                            LiveEqualizerView(color: .white.opacity(0.95), barWidth: 3, maxHeight: 16)
+                        } else {
+                            Image(systemName: "music.note")
                                 .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.9))
-                        )
+                                .foregroundStyle(.white.opacity(0.88))
+                        }
+                    }
+                    .frame(width: 48, height: 48)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6)
+                    )
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Now Playing")
-                            .font(.system(size: 9.5, weight: .medium))
+                        Text("NOW PLAYING")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .tracking(0.5)
                             .foregroundStyle(NotchTheme.tertiaryText)
                         Text(appState.nowPlaying.title)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(NotchTheme.primaryText)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.white)
                             .lineLimit(1)
                         Text(appState.nowPlaying.artist)
                             .font(.system(size: 10.5))
@@ -78,33 +88,32 @@ struct HomeToolView: View {
                     Spacer(minLength: 0)
                 }
 
-                // Scrubber + timestamps
-                HStack(spacing: 6) {
+                // Interactive Scrubber
+                HStack(spacing: 7) {
                     Text(CountdownTimer.format(seconds: Int(appState.nowPlaying.position)))
                         .font(.system(size: 9, design: .monospaced))
                         .foregroundStyle(NotchTheme.tertiaryText)
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule()
-                                .fill(Color.white.opacity(0.14))
-                                .frame(height: 3.5)
-                            let ratio = appState.nowPlaying.duration > 0
-                                ? min(1, max(0, appState.nowPlaying.position / appState.nowPlaying.duration))
-                                : 0
-                            Capsule()
-                                .fill(Color.white.opacity(0.9))
-                                .frame(width: geo.size.width * ratio, height: 3.5)
+                        .frame(width: 30, alignment: .leading)
+                    CraftedSlider(
+                        value: Binding(
+                            get: { appState.nowPlaying.position },
+                            set: { appState.nowPlaying.position = $0 }
+                        ),
+                        range: 0...max(1, appState.nowPlaying.duration),
+                        tint: .white,
+                        height: 4,
+                        onEditingEnded: { target in
+                            appState.nowPlaying.seek(to: target)
                         }
-                        .frame(maxHeight: .infinity, alignment: .center)
-                    }
-                    .frame(height: 10)
+                    )
                     Text(CountdownTimer.format(seconds: Int(appState.nowPlaying.duration)))
                         .font(.system(size: 9, design: .monospaced))
                         .foregroundStyle(NotchTheme.tertiaryText)
+                        .frame(width: 30, alignment: .trailing)
                 }
 
-                // Controls
-                HStack(spacing: 18) {
+                // Playback controls
+                HStack(spacing: 14) {
                     Button { appState.nowPlaying.seek(by: -15) } label: {
                         Image(systemName: "gobackward.15")
                             .font(.system(size: 12))
@@ -114,8 +123,10 @@ struct HomeToolView: View {
 
                     Button { appState.nowPlaying.togglePlayPause() } label: {
                         Image(systemName: appState.nowPlaying.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.white)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.black)
+                            .frame(width: 26, height: 22)
+                            .background(Capsule().fill(.white))
                     }
                     .buttonStyle(.plain)
 
@@ -150,12 +161,13 @@ struct HomeToolView: View {
         Button {
             appState.openTool(.calendar)
         } label: {
-            NotchCard(padding: 11) {
-                VStack(alignment: .leading, spacing: 6) {
+            CraftedSurface(padding: 12, cornerRadius: 16, interactive: true) {
+                VStack(alignment: .leading, spacing: 7) {
                     HStack {
-                        Text("Next Up")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(NotchTheme.secondaryText)
+                        Text("NEXT UP")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .tracking(0.5)
+                            .foregroundStyle(NotchTheme.tertiaryText)
                         Spacer()
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9.5, weight: .semibold))
@@ -166,10 +178,10 @@ struct HomeToolView: View {
                         HStack(alignment: .top, spacing: 8) {
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(Color(hex: event.colorHex))
-                                .frame(width: 3, height: 48)
+                                .frame(width: 3, height: 52)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(event.title)
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.system(size: 12.5, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .lineLimit(1)
                                 Text(formatEventTime(event.startDate, allDay: event.isAllDay))
@@ -183,17 +195,17 @@ struct HomeToolView: View {
                         }
                     } else if appState.calendar.isEventsAuthorized {
                         Text("Clear schedule")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(NotchTheme.primaryText)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.white)
                         Text("No upcoming events in 7 days.")
-                            .font(.system(size: 10))
+                            .font(.system(size: 10.5))
                             .foregroundStyle(NotchTheme.tertiaryText)
                     } else {
                         Text("Connect Calendar")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(NotchTheme.primaryText)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.white)
                         Text("Click to allow EventKit access")
-                            .font(.system(size: 10))
+                            .font(.system(size: 10.5))
                             .foregroundStyle(NotchTheme.tertiaryText)
                     }
                     Spacer(minLength: 0)
@@ -205,11 +217,11 @@ struct HomeToolView: View {
     }
 
     private var tasksCard: some View {
-        NotchCard(padding: 11) {
-            VStack(alignment: .leading, spacing: 7) {
+        CraftedSurface(padding: 12, cornerRadius: 16) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Text("Today's tasks")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white)
                     Text(todayString)
                         .font(.system(size: 10.5))
@@ -217,7 +229,7 @@ struct HomeToolView: View {
                     Spacer()
                     Text("To do \(appState.tasks.todoCount)")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.9))
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2.5)
                         .background(Capsule().fill(Color.white.opacity(0.11)))
@@ -229,10 +241,12 @@ struct HomeToolView: View {
                 ForEach(appState.tasks.todayItems.prefix(3)) { task in
                     HStack(spacing: 8) {
                         Button {
-                            appState.tasks.toggle(task.id)
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.78)) {
+                                appState.tasks.toggle(task.id)
+                            }
                         } label: {
                             Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 13.5))
+                                .font(.system(size: 14))
                                 .foregroundStyle(task.isDone ? Color(hex: "#34C759") : NotchTheme.secondaryText)
                         }
                         .buttonStyle(.plain)
@@ -253,8 +267,8 @@ struct HomeToolView: View {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 9))
                                 .foregroundStyle(NotchTheme.secondaryText)
-                                .frame(width: 20, height: 20)
-                                .background(Circle().fill(Color.white.opacity(0.06)))
+                                .frame(width: 21, height: 21)
+                                .background(Circle().fill(Color.white.opacity(0.07)))
                         }
                         .buttonStyle(.plain)
                         .help("Start focus timer")
@@ -265,8 +279,8 @@ struct HomeToolView: View {
                             Image(systemName: "sparkles")
                                 .font(.system(size: 9.5))
                                 .foregroundStyle(Color(hex: "#D97757"))
-                                .frame(width: 20, height: 20)
-                                .background(Circle().fill(Color(hex: "#D97757").opacity(0.14)))
+                                .frame(width: 21, height: 21)
+                                .background(Circle().fill(Color(hex: "#D97757").opacity(0.16)))
                         }
                         .buttonStyle(.plain)
                         .help("Send to Quick AI Chat")
@@ -297,19 +311,17 @@ struct HomeToolView: View {
     }
 
     private var quickTilesGrid: some View {
-        let tiles: [NotchTool] = [.aiChat, .clipboard, .calendar, .stats]
-        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+        let tiles: [NotchTool] = [.aiChat, .files, .clipboard, .stats]
+        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 7), GridItem(.flexible(), spacing: 7)], spacing: 7) {
             ForEach(tiles) { tool in
                 Button {
                     appState.openTool(tool)
                 } label: {
-                    VStack(spacing: 0) {
+                    CraftedSurface(padding: 0, cornerRadius: 13, interactive: true) {
                         ToolGlyph(tool: tool, size: 28, isSelected: false)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 49)
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 46)
-                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(NotchTheme.cardBackground))
-                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(NotchTheme.border, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .help(tool.title)
@@ -319,10 +331,11 @@ struct HomeToolView: View {
 
     private var thoughtCard: some View {
         let quote = QuotesProvider.thoughtOfTheDay()
-        return NotchCard(padding: 10) {
+        return CraftedSurface(padding: 11, cornerRadius: 15) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("THOUGHT OF THE DAY")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 8.5, weight: .bold))
+                    .tracking(0.5)
                     .foregroundStyle(NotchTheme.tertiaryText)
                 Text(quote.text)
                     .font(.system(size: 11.5, weight: .medium))
@@ -339,7 +352,7 @@ struct HomeToolView: View {
             doneCount: appState.tasks.doneCount,
             activeTimers: appState.timers.runningTimers.count
         )
-        return NotchCard(padding: 8) {
+        return CraftedSurface(padding: 9, cornerRadius: 13) {
             HStack(spacing: 6) {
                 Image(systemName: "sun.max.fill")
                     .font(.system(size: 11))

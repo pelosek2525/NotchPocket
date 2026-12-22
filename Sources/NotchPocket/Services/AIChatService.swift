@@ -6,14 +6,21 @@ private struct PersistedAIConfig: Codable {
     var provider: AIProviderKind
     var modelsByProvider: [String: String]
     var baseURLsByProvider: [String: String]
-    var systemPrompt: String
+    var selectedPersonaID: String?
+    var customSystemPrompt: String?
+    var temperature: Double?
+    var maxTokens: Int?
+    // Legacy compatibility
+    var systemPrompt: String?
 }
 
 @MainActor
 @Observable
 final class AIChatService {
     private let configFile = "ai_config.json"
-    private let maxMessages = 30
+    private let threadsFile = "ai_threads.json"
+    private let maxThreads = 40
+    private let maxMessagesPerThread = 60
 
     var selectedProvider: AIProviderKind = .openai {
         didSet {
@@ -23,12 +30,14 @@ final class AIChatService {
     }
     var modelsByProvider: [String: String] = [:] { didSet { persistConfig() } }
     var baseURLsByProvider: [String: String] = [:] { didSet { persistConfig() } }
-    var systemPrompt: String = "You are a concise, helpful assistant living inside the MacBook notch. Answer briefly and clearly." {
-        didSet { persistConfig() }
-    }
+    var selectedPersonaID: String = "concise" { didSet { persistConfig() } }
+    var customSystemPrompt: String = AIPersona.presets[0].systemPrompt { didSet { persistConfig() } }
+    var temperature: Double = 0.7 { didSet { persistConfig() } }
+    var maxTokens: Int = 1024 { didSet { persistConfig() } }
 
     var apiKeyDraft: String = ""
-    var messages: [AIChatMessage] = []
+    var threads: [AIChatThread] = []
+    var activeThreadID: UUID?
     var inputText: String = ""
     var isStreaming = false
     var errorMessage: String?
@@ -40,9 +49,45 @@ final class AIChatService {
             selectedProvider = saved.provider
             modelsByProvider = saved.modelsByProvider
             baseURLsByProvider = saved.baseURLsByProvider
-            systemPrompt = saved.systemPrompt
+            selectedPersonaID = saved.selectedPersonaID ?? "concise"
+            customSystemPrompt = saved.customSystemPrompt ?? saved.systemPrompt ?? AIPersona.presets[0].systemPrompt
+            temperature = saved.temperature ?? 0.7
+            maxTokens = saved.maxTokens ?? 1024
+        }
+        if let savedThreads = AppStorageDirectory.load([AIChatThread].self, from: threadsFile), !savedThreads.isEmpty {
+            threads = savedThreads.sorted { $0.updatedAt > $1.updatedAt }
+            activeThreadID = threads.first?.id
+        } else {
+            let initial = AIChatThread(title: "New Chat", providerRaw: selectedProvider.rawValue, model: currentModel, personaID: selectedPersonaID)
+            threads = [initial]
+            activeThreadID = initial.id
         }
         apiKeyDraft = KeychainHelper.loadAPIKey(for: selectedProvider.rawValue)
+    }
+
+    var activeThreadIndex: Int? {
+        guard let id = activeThreadID else { return threads.indices.first }
+        return threads.firstIndex { $0.id == id }
+    }
+
+    var activeThread: AIChatThread? {
+        guard let idx = activeThreadIndex else { return nil }
+        return threads[idx]
+    }
+
+    var messages: [AIChatMessage] {
+        activeThread?.messages ?? []
+    }
+
+    var activePersona: AIPersona {
+        AIPersona.preset(id: selectedPersonaID)
+    }
+
+    var resolvedSystemPrompt: String {
+        if selectedPersonaID == "custom" {
+            return customSystemPrompt
+        }
+        return activePersona.systemPrompt
     }
 
     var currentModel: String {
@@ -72,10 +117,61 @@ final class AIChatService {
         errorMessage = nil
     }
 
-    func clearChat() {
+    func newThread() {
         cancelStreaming()
-        messages.removeAll()
+        // If current active thread is already empty, just reuse it
+        if let idx = activeThreadIndex, threads[idx].messages.isEmpty {
+            errorMessage = nil
+            return
+        }
+        let thread = AIChatThread(
+            title: "New Chat",
+            providerRaw: selectedProvider.rawValue,
+            model: currentModel,
+            personaID: selectedPersonaID
+        )
+        threads.insert(thread, at: 0)
+        activeThreadID = thread.id
+        trimThreads()
         errorMessage = nil
+        persistThreads()
+    }
+
+    func selectThread(_ id: UUID) {
+        guard let thread = threads.first(where: { $0.id == id }) else { return }
+        cancelStreaming()
+        activeThreadID = id
+        errorMessage = nil
+        if let pRaw = thread.personaID {
+            selectedPersonaID = pRaw
+        }
+    }
+
+    func renameThread(_ id: UUID, title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let idx = threads.firstIndex(where: { $0.id == id }) else { return }
+        threads[idx].title = trimmed
+        threads[idx].updatedAt = Date()
+        persistThreads()
+    }
+
+    func deleteThread(_ id: UUID) {
+        if activeThreadID == id {
+            cancelStreaming()
+        }
+        threads.removeAll { $0.id == id }
+        if threads.isEmpty {
+            let fresh = AIChatThread(title: "New Chat", providerRaw: selectedProvider.rawValue, model: currentModel, personaID: selectedPersonaID)
+            threads = [fresh]
+        }
+        if activeThreadID == id || activeThreadID == nil || !threads.contains(where: { $0.id == activeThreadID }) {
+            activeThreadID = threads.first?.id
+        }
+        persistThreads()
+    }
+
+    func clearChat() {
+        newThread()
     }
 
     func cancelStreaming() {
@@ -88,30 +184,68 @@ final class AIChatService {
         let prompt = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty, !isStreaming else { return }
 
+        ensureActiveThread()
+        guard let threadIdx = activeThreadIndex else { return }
+        let threadID = threads[threadIdx].id
+
         errorMessage = nil
         inputText = ""
-        let userMessage = AIChatMessage(role: .user, content: prompt)
-        messages.append(userMessage)
-        trimHistory()
 
+        if threads[threadIdx].messages.isEmpty && threads[threadIdx].title == "New Chat" {
+            threads[threadIdx].title = AIChatThread.autoTitle(from: prompt)
+        }
+        threads[threadIdx].providerRaw = selectedProvider.rawValue
+        threads[threadIdx].model = currentModel
+        threads[threadIdx].personaID = selectedPersonaID
+        threads[threadIdx].updatedAt = Date()
+        threads[threadIdx].messages.append(AIChatMessage(role: .user, content: prompt))
+        trimMessages(inThreadAt: threadIdx)
+
+        // Move active thread to top
+        let moved = threads.remove(at: threadIdx)
+        threads.insert(moved, at: 0)
+        persistThreads()
+
+        await streamReply(forThreadID: threadID)
+    }
+
+    func regenerateLastReply() async {
+        guard !isStreaming, let idx = activeThreadIndex else { return }
+        let threadID = threads[idx].id
+        if threads[idx].messages.last?.role == .assistant {
+            threads[idx].messages.removeLast()
+        }
+        guard threads[idx].messages.last?.role == .user else { return }
+        errorMessage = nil
+        threads[idx].updatedAt = Date()
+        persistThreads()
+        await streamReply(forThreadID: threadID)
+    }
+
+    private func streamReply(forThreadID threadID: UUID) async {
+        guard let tIdx = threads.firstIndex(where: { $0.id == threadID }) else { return }
         let assistantID = UUID()
-        messages.append(AIChatMessage(id: assistantID, role: .assistant, content: ""))
+        let requestMessages = threads[tIdx].messages
+        threads[tIdx].messages.append(AIChatMessage(id: assistantID, role: .assistant, content: ""))
 
         let config = AIProviderConfig(
             provider: selectedProvider,
             model: currentModel,
             customBaseURL: currentBaseURL,
-            systemPrompt: systemPrompt
+            systemPrompt: resolvedSystemPrompt,
+            temperature: temperature,
+            maxTokens: maxTokens
         )
         let apiKey = KeychainHelper.loadAPIKey(for: selectedProvider.rawValue)
-        let requestMessages = Array(messages.dropLast()) // exclude empty assistant placeholder
 
         let request: URLRequest
         do {
             request = try AIChatRequestBuilder.buildRequest(config: config, apiKey: apiKey, messages: requestMessages)
         } catch {
             errorMessage = error.localizedDescription
-            messages.removeAll { $0.id == assistantID }
+            if let idx = threads.firstIndex(where: { $0.id == threadID }) {
+                threads[idx].messages.removeAll { $0.id == assistantID }
+            }
             return
         }
 
@@ -122,6 +256,7 @@ final class AIChatService {
             defer {
                 self.isStreaming = false
                 self.streamTask = nil
+                self.persistThreads()
             }
             do {
                 let (bytes, response) = try await URLSession.shared.bytes(for: request)
@@ -138,33 +273,50 @@ final class AIChatService {
                 for try await line in bytes.lines {
                     if Task.isCancelled { break }
                     if let delta = AIChatSSEParser.parseDelta(line: line, provider: provider),
-                       let idx = self.messages.firstIndex(where: { $0.id == assistantID }) {
-                        self.messages[idx].content.append(delta)
+                       let ti = self.threads.firstIndex(where: { $0.id == threadID }),
+                       let mi = self.threads[ti].messages.firstIndex(where: { $0.id == assistantID }) {
+                        self.threads[ti].messages[mi].content.append(delta)
                     }
                 }
 
-                if let idx = self.messages.firstIndex(where: { $0.id == assistantID }),
-                   self.messages[idx].content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    self.messages.remove(at: idx)
+                if let ti = self.threads.firstIndex(where: { $0.id == threadID }),
+                   let mi = self.threads[ti].messages.firstIndex(where: { $0.id == assistantID }),
+                   self.threads[ti].messages[mi].content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    self.threads[ti].messages.remove(at: mi)
                     if !Task.isCancelled {
                         self.errorMessage = "Empty response received from \(provider.displayName)."
                     }
                 }
             } catch is CancellationError {
-                // User stopped streaming
+                // Stopped by user
             } catch {
                 self.errorMessage = error.localizedDescription
-                if let idx = self.messages.firstIndex(where: { $0.id == assistantID }),
-                   self.messages[idx].content.isEmpty {
-                    self.messages.remove(at: idx)
+                if let ti = self.threads.firstIndex(where: { $0.id == threadID }),
+                   let mi = self.threads[ti].messages.firstIndex(where: { $0.id == assistantID }),
+                   self.threads[ti].messages[mi].content.isEmpty {
+                    self.threads[ti].messages.remove(at: mi)
                 }
             }
         }
     }
 
-    private func trimHistory() {
-        if messages.count > maxMessages {
-            messages = Array(messages.suffix(maxMessages))
+    private func ensureActiveThread() {
+        if activeThreadID == nil || !threads.contains(where: { $0.id == activeThreadID }) {
+            let fresh = AIChatThread(title: "New Chat", providerRaw: selectedProvider.rawValue, model: currentModel, personaID: selectedPersonaID)
+            threads.insert(fresh, at: 0)
+            activeThreadID = fresh.id
+        }
+    }
+
+    private func trimMessages(inThreadAt index: Int) {
+        if threads[index].messages.count > maxMessagesPerThread {
+            threads[index].messages = Array(threads[index].messages.suffix(maxMessagesPerThread))
+        }
+    }
+
+    private func trimThreads() {
+        if threads.count > maxThreads {
+            threads = Array(threads.prefix(maxThreads))
         }
     }
 
@@ -173,8 +325,16 @@ final class AIChatService {
             provider: selectedProvider,
             modelsByProvider: modelsByProvider,
             baseURLsByProvider: baseURLsByProvider,
-            systemPrompt: systemPrompt
+            selectedPersonaID: selectedPersonaID,
+            customSystemPrompt: customSystemPrompt,
+            temperature: temperature,
+            maxTokens: maxTokens,
+            systemPrompt: nil
         )
         AppStorageDirectory.save(payload, to: configFile)
+    }
+
+    private func persistThreads() {
+        AppStorageDirectory.save(threads, to: threadsFile)
     }
 }

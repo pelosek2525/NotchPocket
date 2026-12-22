@@ -62,8 +62,10 @@ final class AppState {
     private let prefsFile = "preferences.json"
     private let keepAwake = KeepAwakeManager()
 
+    var visualPhase: NotchVisualPhase = .closed
     var isExpanded = false
     var isPinned = false
+    var isDragHoveringNotch = false
     var isTallMode = false {
         didSet {
             savePreferences()
@@ -111,6 +113,9 @@ final class AppState {
 
     var notchWidth: CGFloat = 186
     var notchHeight: CGFloat = 32
+    var expandedWidth: CGFloat = 676
+    var expandedHeight: CGFloat = 476
+    var isCanvasMode = false
     var toastMessage: String?
     private var toastTask: Task<Void, Never>?
 
@@ -118,7 +123,7 @@ final class AppState {
     var onRequestCollapse: (() -> Void)?
     var onRequestFocus: (() -> Void)?
 
-    // Services (all lightweight; heavy sensors poll only on demand)
+    // Services
     let tasks = TasksStore()
     let notes = NotesStore()
     let timers = TimersManager()
@@ -128,7 +133,7 @@ final class AppState {
     let screenTime = ScreenTimeService()
     let weather = WeatherService()
     let clipboard = ClipboardService()
-    let fileConverter = FileConverterService()
+    let fileShelf = FileShelfService()
     let sounds = AmbientSoundService()
     let message = MessageStore()
     let currency = CurrencyRatesService()
@@ -216,6 +221,7 @@ final class AppState {
     func onNotchCollapsed() {
         isSearchOpen = false
         showSettings = false
+        isDragHoveringNotch = false
         systemStats.stopPolling()
     }
 

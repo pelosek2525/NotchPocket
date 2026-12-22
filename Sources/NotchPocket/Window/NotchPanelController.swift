@@ -6,11 +6,12 @@ final class NotchPanelController {
     private let appState: AppState
     private var panel: NotchPanel
     private var trackingView: NotchTrackingView
-    private var hostingView: NSHostingView<AnyView>
+    private var hostingView: NSHostingView<NotchRootView>
     private var geometry: NotchGeometry
 
     private var openWorkItem: DispatchWorkItem?
     private var closeWorkItem: DispatchWorkItem?
+    private var shrinkWorkItem: DispatchWorkItem?
     nonisolated(unsafe) private var globalClickMonitor: Any?
     nonisolated(unsafe) private var localKeyMonitor: Any?
     private var isMouseInside = false
@@ -18,13 +19,12 @@ final class NotchPanelController {
     init(appState: AppState) {
         self.appState = appState
         self.geometry = NotchGeometry.current()
-        self.appState.notchWidth = geometry.notchWidth
-        self.appState.notchHeight = geometry.notchHeight
+        syncGeometryMetrics()
 
         let initialRect = geometry.closedNotchRect
         self.panel = NotchPanel(contentRect: initialRect)
         self.trackingView = NotchTrackingView(frame: NSRect(origin: .zero, size: initialRect.size))
-        self.hostingView = NSHostingView(rootView: AnyView(Color.clear))
+        self.hostingView = NSHostingView(rootView: NotchRootView(appState: appState))
 
         hostingView.translatesAutoresizingMaskIntoConstraints = false
         trackingView.addSubview(hostingView)
@@ -46,12 +46,15 @@ final class NotchPanelController {
         trackingView.onDragEntered = { [weak self] in
             self?.handleDragEntered()
         }
+        trackingView.onDragExited = { [weak self] in
+            self?.appState.isDragHoveringNotch = false
+        }
         trackingView.onFilesDropped = { [weak self] urls in
             self?.handleFilesDropped(urls)
         }
 
         appState.onLayoutChanged = { [weak self] in
-            self?.refreshPresentation(animated: true)
+            self?.handleLayoutChanged()
         }
         appState.onRequestCollapse = { [weak self] in
             self?.collapse(force: true)
@@ -70,7 +73,7 @@ final class NotchPanelController {
             }
         }
 
-        refreshPresentation(animated: false)
+        applyClosedState(animated: false)
         panel.orderFrontRegardless()
     }
 
@@ -84,18 +87,32 @@ final class NotchPanelController {
 
     func expand(focus: Bool = false) {
         cancelTimers()
+        geometry = NotchGeometry.current()
+        syncGeometryMetrics()
+
+        // Move panel to fixed transparent canvas ONCE (non-animated, 0ms) so SwiftUI springs run at full 60/120fps.
+        if !appState.isCanvasMode {
+            appState.isCanvasMode = true
+            panel.setFrame(geometry.canvasRect, display: false)
+        }
+        trackingView.interactiveRect = geometry.visibleFrameInCanvas(phase: .expanded, tall: appState.isTallMode)
+
         if !appState.isExpanded {
             appState.isExpanded = true
-            geometry = NotchGeometry.current()
-            appState.notchWidth = geometry.notchWidth
-            appState.notchHeight = geometry.notchHeight
-            hostingView.rootView = AnyView(NotchShellView(appState: appState))
-            setPanelFrame(geometry.expandedRect(tall: appState.isTallMode), animated: true)
             installExpandedMonitors()
             appState.onNotchExpanded()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.appState.isExpanded else { return }
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+                    self.appState.visualPhase = .expanded
+                }
+            }
         } else {
-            setPanelFrame(geometry.expandedRect(tall: appState.isTallMode), animated: true)
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                appState.visualPhase = .expanded
+            }
         }
+
         panel.orderFrontRegardless()
         if focus {
             focusPanelForTyping()
@@ -103,28 +120,32 @@ final class NotchPanelController {
     }
 
     func collapse(force: Bool = false) {
-        cancelTimers()
+        cancelHoverTimers()
         if !force && (appState.isPinned || appState.isSearchOpen || appState.showSettings) {
             return
         }
         guard appState.isExpanded else {
-            refreshPresentation(animated: false)
+            applyClosedState(animated: false)
             return
         }
+
         appState.isExpanded = false
         removeExpandedMonitors()
         appState.onNotchCollapsed()
 
-        // Release expanded SwiftUI graph immediately for minimal RAM footprint.
-        let targetRect: NSRect
-        if appState.hasLiveNotchActivity {
-            hostingView.rootView = AnyView(ClosedNotchPillView(appState: appState))
-            targetRect = geometry.closedPillRect
-        } else {
-            hostingView.rootView = AnyView(Color.clear)
-            targetRect = geometry.closedNotchRect
+        let nextPhase: NotchVisualPhase = appState.hasLiveNotchActivity ? .pill : .closed
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+            appState.visualPhase = nextPhase
         }
-        setPanelFrame(targetRect, animated: true)
+
+        // Wait for spring collapse to settle, then shrink window so no large transparent overlay remains.
+        shrinkWorkItem?.cancel()
+        let shrink = DispatchWorkItem { [weak self] in
+            guard let self, !self.appState.isExpanded else { return }
+            self.applyClosedState(animated: false)
+        }
+        shrinkWorkItem = shrink
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32, execute: shrink)
     }
 
     func focusPanelForTyping() {
@@ -134,33 +155,44 @@ final class NotchPanelController {
 
     func updateScreenGeometry() {
         geometry = NotchGeometry.current()
+        syncGeometryMetrics()
+        if appState.isExpanded {
+            panel.setFrame(geometry.canvasRect, display: false)
+            trackingView.interactiveRect = geometry.visibleFrameInCanvas(phase: .expanded, tall: appState.isTallMode)
+        } else {
+            applyClosedState(animated: false)
+        }
+    }
+
+    private func syncGeometryMetrics() {
         appState.notchWidth = geometry.notchWidth
         appState.notchHeight = geometry.notchHeight
-        refreshPresentation(animated: false)
+        appState.expandedWidth = geometry.expandedWidth
+        appState.expandedHeight = geometry.expandedHeight(tall: appState.isTallMode)
     }
 
-    private func refreshPresentation(animated: Bool) {
+    private func handleLayoutChanged() {
+        syncGeometryMetrics()
         if appState.isExpanded {
-            setPanelFrame(geometry.expandedRect(tall: appState.isTallMode), animated: animated)
-        } else if appState.hasLiveNotchActivity {
-            hostingView.rootView = AnyView(ClosedNotchPillView(appState: appState))
-            setPanelFrame(geometry.closedPillRect, animated: animated)
+            trackingView.interactiveRect = geometry.visibleFrameInCanvas(phase: .expanded, tall: appState.isTallMode)
         } else {
-            hostingView.rootView = AnyView(Color.clear)
-            setPanelFrame(geometry.closedNotchRect, animated: animated)
+            applyClosedState(animated: true)
         }
     }
 
-    private func setPanelFrame(_ rect: NSRect, animated: Bool) {
+    private func applyClosedState(animated: Bool) {
+        appState.isCanvasMode = false
+        trackingView.interactiveRect = nil
+        let targetPhase: NotchVisualPhase = appState.hasLiveNotchActivity ? .pill : .closed
+        let targetRect = appState.hasLiveNotchActivity ? geometry.closedPillRect : geometry.closedNotchRect
         if animated {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.22
-                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-                panel.animator().setFrame(rect, display: true)
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                appState.visualPhase = targetPhase
             }
         } else {
-            panel.setFrame(rect, display: true)
+            appState.visualPhase = targetPhase
         }
+        panel.setFrame(targetRect, display: true)
     }
 
     private func handleMouseEntered() {
@@ -175,7 +207,7 @@ final class NotchPanelController {
             self.expand(focus: false)
         }
         openWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.10, execute: item)
     }
 
     private func handleMouseExited() {
@@ -192,20 +224,24 @@ final class NotchPanelController {
             self.collapse(force: false)
         }
         closeWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26, execute: item)
     }
 
     private func handleDragEntered() {
+        appState.isDragHoveringNotch = true
+        appState.openTool(.files)
         if !appState.isExpanded {
-            appState.openTool(.files)
             expand(focus: false)
         }
     }
 
     private func handleFilesDropped(_ urls: [URL]) {
-        appState.fileConverter.addFiles(urls)
+        appState.isDragHoveringNotch = false
+        appState.fileShelf.addFiles(urls)
         appState.openTool(.files)
-        expand(focus: false)
+        if !appState.isExpanded {
+            expand(focus: false)
+        }
     }
 
     private func installExpandedMonitors() {
@@ -214,26 +250,33 @@ final class NotchPanelController {
             Task { @MainActor in
                 guard let self, self.appState.isExpanded, !self.appState.isPinned else { return }
                 let mouseLoc = NSEvent.mouseLocation
-                if !self.panel.frame.contains(mouseLoc) {
+                let visibleGlobal = self.geometry.visibleFrameInCanvas(phase: .expanded, tall: self.appState.isTallMode)
+                    .offsetBy(dx: self.geometry.canvasRect.minX, dy: self.geometry.canvasRect.minY)
+                if !visibleGlobal.contains(mouseLoc) {
                     self.collapse(force: true)
                 }
             }
         }
+        // Only intercept ⌘K and Esc; never intercept ⌘C, ⌘V, ⌘X, ⌘A, ⌘Z!
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.appState.isExpanded else { return event }
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            // Cmd+K toggles command palette
             if flags == .command && event.charactersIgnoringModifiers?.lowercased() == "k" {
-                self.appState.isSearchOpen.toggle()
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                    self.appState.isSearchOpen.toggle()
+                }
                 self.focusPanelForTyping()
                 return nil
             }
-            // Esc closes overlay or collapses
             if event.keyCode == 53 {
                 if self.appState.isSearchOpen {
-                    self.appState.isSearchOpen = false
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                        self.appState.isSearchOpen = false
+                    }
                 } else if self.appState.showSettings {
-                    self.appState.showSettings = false
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                        self.appState.showSettings = false
+                    }
                 } else {
                     self.collapse(force: true)
                 }
@@ -254,11 +297,17 @@ final class NotchPanelController {
         }
     }
 
-    private func cancelTimers() {
+    private func cancelHoverTimers() {
         openWorkItem?.cancel()
         openWorkItem = nil
         closeWorkItem?.cancel()
         closeWorkItem = nil
+    }
+
+    private func cancelTimers() {
+        cancelHoverTimers()
+        shrinkWorkItem?.cancel()
+        shrinkWorkItem = nil
     }
 
     deinit {

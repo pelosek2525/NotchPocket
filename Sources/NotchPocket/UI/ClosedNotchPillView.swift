@@ -6,48 +6,49 @@ struct ClosedNotchPillView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            // Left wing next to physical notch
             leftWing
-                .frame(width: 66, alignment: .leading)
-                .padding(.leading, 10)
+                .frame(width: 72, alignment: .leading)
+                .padding(.leading, 12)
 
-            // Space occupied by physical notch
             Spacer()
                 .frame(width: appState.notchWidth)
 
-            // Right wing next to physical notch
             rightWing
-                .frame(width: 66, alignment: .trailing)
-                .padding(.trailing, 10)
+                .frame(width: 72, alignment: .trailing)
+                .padding(.trailing, 12)
         }
-        .frame(maxWidth: .infinity, maxHeight: max(appState.notchHeight, 32))
-        .background(
-            NotchShape(topCornerRadius: 6, bottomCornerRadius: 12)
-                .fill(Color.black)
-        )
+        .frame(maxWidth: .infinity, maxHeight: max(appState.notchHeight, 34))
         .contentShape(Rectangle())
     }
 
     @ViewBuilder
     private var leftWing: some View {
         if let timer = appState.timers.runningTimers.first {
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(Color(hex: timer.colorHex))
-                    .frame(width: 6, height: 6)
+            HStack(spacing: 5) {
+                ZStack {
+                    Circle()
+                        .stroke(Color.white.opacity(0.18), lineWidth: 2)
+                    Circle()
+                        .trim(from: 0, to: max(0.05, 1.0 - timer.progress))
+                        .stroke(Color(hex: timer.colorHex), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                .frame(width: 12, height: 12)
                 Text(timer.formattedRemaining)
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.white)
+                    .contentTransition(.numericText())
                     .lineLimit(1)
             }
         } else if appState.nowPlaying.isPlaying {
-            HStack(spacing: 3) {
+            HStack(spacing: 4) {
                 Image(systemName: "music.note")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Color(hex: "#F5A623"))
-                Text("Play")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.85))
+                Text(appState.nowPlaying.title)
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.86))
+                    .lineLimit(1)
             }
         } else {
             EmptyView()
@@ -57,34 +58,33 @@ struct ClosedNotchPillView: View {
     @ViewBuilder
     private var rightWing: some View {
         if appState.message.isActive {
-            Text(appState.message.text)
-                .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(Color(hex: appState.message.colorHex))
-                .lineLimit(1)
-                .truncationMode(.tail)
-        } else if let timer = appState.timers.runningTimers.first {
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.white.opacity(0.18))
-                        .frame(height: 4)
-                    Capsule()
-                        .fill(Color(hex: timer.colorHex))
-                        .frame(width: geo.size.width * max(0.06, 1.0 - timer.progress), height: 4)
-                }
-                .frame(maxHeight: .infinity, alignment: .center)
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                let text = appState.message.text
+                let offset = marqueeOffset(time: context.date.timeIntervalSinceReferenceDate, speed: appState.message.speed)
+                Text(text)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color(hex: appState.message.colorHex))
+                    .fixedSize()
+                    .offset(x: offset)
+                    .frame(width: 60, alignment: .leading)
+                    .clipped()
             }
-            .frame(width: 44, height: 14)
         } else if appState.nowPlaying.isPlaying {
-            HStack(spacing: 2) {
-                ForEach(0..<3, id: \.self) { i in
-                    Capsule()
-                        .fill(Color(hex: "#30D158"))
-                        .frame(width: 2.5, height: i == 1 ? 10 : 6)
-                }
-            }
+            LiveEqualizerView(color: Color(hex: "#30D158"), barWidth: 2.2, maxHeight: 11)
+        } else if let timer = appState.timers.runningTimers.first {
+            Text(timer.label)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(Color(hex: timer.colorHex))
+                .lineLimit(1)
         } else {
             EmptyView()
         }
+    }
+
+    private func marqueeOffset(time: TimeInterval, speed: Double) -> CGFloat {
+        let travel: CGFloat = 120
+        let period = max(2.2, 6.0 / max(0.3, speed))
+        let progress = (time.truncatingRemainder(dividingBy: period)) / period
+        return 60 - CGFloat(progress) * travel
     }
 }

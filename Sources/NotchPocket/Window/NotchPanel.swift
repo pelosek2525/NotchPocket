@@ -21,4 +21,14 @@ final class NotchPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func sendEvent(_ event: NSEvent) {
+        // Ensure the very first click inside the expanded panel activates the app
+        // and grants key focus immediately so typing & ⌘V work without a second click.
+        if event.type == .leftMouseDown && !isKeyWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            makeKey()
+        }
+        super.sendEvent(event)
+    }
 }

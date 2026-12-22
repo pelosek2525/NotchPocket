@@ -3,6 +3,7 @@ import NotchPocketCore
 
 struct NotchShellView: View {
     @Bindable var appState: AppState
+    @State private var hoveredTool: NotchTool?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -11,115 +12,179 @@ struct NotchShellView: View {
                 Spacer()
                     .frame(height: appState.notchHeight)
 
-                // Top search bar matching reference screenshot
+                // Sleek floating search bar
                 topBar
-                    .padding(.horizontal, 14)
-                    .padding(.top, 4)
+                    .padding(.horizontal, 15)
+                    .padding(.top, 5)
                     .padding(.bottom, 8)
 
-                // Active tool content (STRICTLY 1 view mounted at a time for ultra-low RAM)
+                // Active tool content (strictly 1 view mounted at a time)
                 Group {
                     if appState.showSettings {
                         SettingsView(appState: appState)
+                            .transition(.opacity)
                     } else {
                         activeToolView
+                            .id(appState.selectedTool)
+                            .transition(.opacity.combined(with: .scale(scale: 0.985)))
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(.spring(response: 0.24, dampingFraction: 0.88), value: appState.selectedTool)
+                .animation(.spring(response: 0.24, dampingFraction: 0.88), value: appState.showSettings)
 
-                // Bottom 15-tool dock
+                // macOS-style floating Dock
                 dockBar
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 14)
                     .padding(.top, 6)
                     .padding(.bottom, 10)
             }
-            .padding(.horizontal, 10) // accommodate concave ear width
+            .padding(.horizontal, 11)
+
+            // Floating tooltip above hovered dock glyph
+            if let hoveredTool {
+                Text(hoveredTool.title)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3.5)
+                    .background(Capsule().fill(Color(hex: "#1C1C22").opacity(0.95)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5))
+                    .padding(.bottom, 58)
+                    .allowsHitTesting(false)
+                    .transition(.opacity.combined(with: .offset(y: 4)))
+            }
 
             if appState.isSearchOpen {
                 CommandPaletteView(appState: appState)
                     .padding(.top, appState.notchHeight)
-                    .padding(.horizontal, 10)
-                    .clipShape(NotchShape(topCornerRadius: 10, bottomCornerRadius: 22))
+                    .padding(.horizontal, 11)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+            }
+
+            if appState.isDragHoveringNotch {
+                dragDropOverlay
+                    .padding(.top, appState.notchHeight)
+                    .padding(.horizontal, 11)
                     .transition(.opacity)
             }
 
             if let toast = appState.toastMessage {
-                Text(toast)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.black.opacity(0.88)))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
-                    .padding(.bottom, 50)
-                    .transition(.opacity)
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color(hex: "#30D158"))
+                    Text(toast)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Color(hex: "#18181D").opacity(0.96)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.6))
+                .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+                .padding(.bottom, 58)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            NotchShape(topCornerRadius: 10, bottomCornerRadius: 22)
-                .fill(NotchTheme.shellBackground)
-        )
-        .overlay(
-            NotchShape(topCornerRadius: 10, bottomCornerRadius: 22)
-                .stroke(Color.white.opacity(0.08), lineWidth: 0.75)
-        )
-        .preferredColorScheme(.dark)
+        .animation(.spring(response: 0.22, dampingFraction: 0.85), value: appState.toastMessage)
+        .animation(.easeOut(duration: 0.14), value: appState.isDragHoveringNotch)
+        .animation(.spring(response: 0.22, dampingFraction: 0.86), value: hoveredTool)
+    }
+
+    private var dragDropOverlay: some View {
+        ZStack {
+            NotchTheme.shellBackground.opacity(0.86)
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(
+                    Color(hex: "#BF5AF2").opacity(0.85),
+                    style: StrokeStyle(lineWidth: 2, dash: [7, 5])
+                )
+                .padding(14)
+            VStack(spacing: 8) {
+                Image(systemName: "tray.and.arrow.down.fill")
+                    .font(.system(size: 32))
+                    .foregroundStyle(Color(hex: "#BF5AF2"))
+                Text("Drop to File Shelf")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text("Hold files or folders here and drag them anywhere later")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(NotchTheme.secondaryText)
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     private var topBar: some View {
         HStack(spacing: 8) {
             Button {
-                appState.isSearchOpen = true
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                    appState.isSearchOpen = true
+                }
                 appState.onRequestFocus?()
             } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(NotchTheme.secondaryText)
-                    Text("Search")
-                        .font(.system(size: 12.5))
+                    Text("Search, calculate, or ask AI…")
+                        .font(.system(size: 12))
                         .foregroundStyle(NotchTheme.secondaryText)
                     Spacer()
                     Text("⌘K")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
                         .foregroundStyle(NotchTheme.tertiaryText)
-                        .padding(.horizontal, 5)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.07)))
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.08)))
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.06)))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(NotchTheme.border, lineWidth: 1))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6.5)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(Color.white.opacity(0.065))
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(NotchTheme.specularStroke, lineWidth: 0.6)
+                )
             }
             .buttonStyle(.plain)
 
-            Button {
+            headerIconButton(
+                icon: appState.isPinned ? "pin.fill" : "pin",
+                tint: appState.isPinned ? Color(hex: "#FF9F0A") : NotchTheme.secondaryText,
+                active: appState.isPinned,
+                help: "Keep panel open"
+            ) {
                 appState.isPinned.toggle()
                 appState.showToast(appState.isPinned ? "Pinned open" : "Unpinned")
-            } label: {
-                Image(systemName: appState.isPinned ? "pin.fill" : "pin")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(appState.isPinned ? Color(hex: "#FF9F0A") : NotchTheme.tertiaryText)
-                    .frame(width: 26, height: 26)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.05)))
             }
-            .buttonStyle(.plain)
-            .help("Pin notch open")
 
-            Button {
+            headerIconButton(
+                icon: "gearshape.fill",
+                tint: appState.showSettings ? .white : NotchTheme.secondaryText,
+                active: appState.showSettings,
+                help: "Settings & RAM"
+            ) {
                 appState.showSettings.toggle()
-            } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(appState.showSettings ? .white : NotchTheme.tertiaryText)
-                    .frame(width: 26, height: 26)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.05)))
             }
-            .buttonStyle(.plain)
-            .help("Settings & RAM")
         }
+    }
+
+    private func headerIconButton(icon: String, tint: Color, active: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(Color.white.opacity(active ? 0.14 : 0.06)))
+                .overlay(Circle().strokeBorder(NotchTheme.specularStroke, lineWidth: 0.5))
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 
     @ViewBuilder
@@ -149,26 +214,34 @@ struct NotchShellView: View {
                 HStack(spacing: 5) {
                     ForEach(appState.enabledTools) { tool in
                         let selected = !appState.showSettings && appState.selectedTool == tool
+                        let hovered = hoveredTool == tool
                         Button {
                             appState.openTool(tool)
                         } label: {
-                            VStack(spacing: 2) {
-                                ToolGlyph(tool: tool, size: 25, isSelected: selected)
+                            VStack(spacing: 2.5) {
+                                ToolGlyph(tool: tool, size: 26, isSelected: selected)
+                                    .scaleEffect(hovered ? 1.18 : 1.0)
+                                    .offset(y: hovered ? -3 : 0)
                                 Circle()
                                     .fill(selected ? Color(hex: tool.accentHex) : Color.clear)
                                     .frame(width: 3.5, height: 3.5)
                             }
+                            .frame(width: 30)
                         }
                         .buttonStyle(.plain)
-                        .help(tool.title)
+                        .onHover { isOver in
+                            hoveredTool = isOver ? tool : (hoveredTool == tool ? nil : hoveredTool)
+                        }
                     }
                 }
+                .padding(.vertical, 2)
+                .padding(.horizontal, 2)
             }
 
-            Divider()
-                .frame(height: 20)
-                .overlay(Color.white.opacity(0.12))
-                .padding(.horizontal, 2)
+            Rectangle()
+                .fill(Color.white.opacity(0.12))
+                .frame(width: 1, height: 22)
+                .padding(.horizontal, 3)
 
             Button {
                 appState.isTallMode.toggle()
@@ -176,8 +249,8 @@ struct NotchShellView: View {
                 Image(systemName: "arrow.up.and.down")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(appState.isTallMode ? .white : NotchTheme.secondaryText)
-                    .frame(width: 24, height: 24)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(appState.isTallMode ? 0.14 : 0.04)))
+                    .frame(width: 26, height: 26)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(appState.isTallMode ? 0.16 : 0.05)))
             }
             .buttonStyle(.plain)
             .help("Toggle panel height")
@@ -189,15 +262,21 @@ struct NotchShellView: View {
                 Image(systemName: appState.keepAwakeEnabled ? "moon.zzz.fill" : "moon.fill")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(appState.keepAwakeEnabled ? Color(hex: "#FFD60A") : NotchTheme.secondaryText)
-                    .frame(width: 24, height: 24)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(appState.keepAwakeEnabled ? 0.14 : 0.04)))
+                    .frame(width: 26, height: 26)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(appState.keepAwakeEnabled ? 0.16 : 0.05)))
             }
             .buttonStyle(.plain)
             .help("Keep Display Awake")
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.03)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(NotchTheme.border, lineWidth: 1))
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.white.opacity(0.045))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(NotchTheme.specularStroke, lineWidth: 0.6)
+        )
     }
 }

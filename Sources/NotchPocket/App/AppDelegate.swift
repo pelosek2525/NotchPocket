@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        // Essential for accessory/menu-bar apps so ⌘C, ⌘V, ⌘X, ⌘A, ⌘Z work in all TextFields & NSTextViews!
+        NSApp.mainMenu = buildMainMenu()
 
         appState = AppState()
         panelController = NotchPanelController(appState: appState)
@@ -40,6 +42,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             RemoveEventHandler(eventHandlerRef)
         }
         globalHotKeyCallback = nil
+    }
+
+    private func buildMainMenu() -> NSMenu {
+        let mainMenu = NSMenu()
+
+        // App menu
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit NotchPocket", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        // Edit menu — routed through Responder Chain (target = nil) so every input receives native shortcuts
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redoItem = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redoItem.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(redoItem)
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        return mainMenu
     }
 
     private func setupStatusItem() {
@@ -98,6 +128,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panelController.expand(focus: true)
     }
 
+    @objc private func openFileShelfAction() {
+        appState.openTool(.files)
+        panelController.expand(focus: false)
+    }
+
     @objc private func togglePinAction() {
         appState.isPinned.toggle()
     }
@@ -133,6 +168,10 @@ extension AppDelegate: NSMenuDelegate {
         let ai = NSMenuItem(title: "Quick AI Chat", action: #selector(openAIChatAction), keyEquivalent: "")
         ai.target = self
         menu.addItem(ai)
+
+        let shelf = NSMenuItem(title: "File Shelf", action: #selector(openFileShelfAction), keyEquivalent: "")
+        shelf.target = self
+        menu.addItem(shelf)
 
         let pin = NSMenuItem(title: appState.isPinned ? "Unpin Panel" : "Keep Panel Open", action: #selector(togglePinAction), keyEquivalent: "")
         pin.state = appState.isPinned ? .on : .off

@@ -1,8 +1,19 @@
-# NotchPocket
+# NotchPocket v2
 
-Nativní macOS aplikace v čistém **Swiftu (`AppKit` + `SwiftUI`)** navržená pro **MacBook M2 a minimální spotřebu RAM** (0 externích knihoven, žádný Electron/WebView). Promění notch v kapsu s **15 nástroji** — včetně **rychlého AI chatu přes API** s výběrem poskytovatele.
+Nativní macOS aplikace v čistém **Swiftu (`AppKit` + `SwiftUI`)** navržená pro **MacBook M2** (cíl pod **~200 MB RAM**, v klidu výrazně méně, 0 externích knihoven). Promění notch v **Apple-crafted kapsu s 15 nástroji**, plnou podporou **`⌘C` / `⌘V` / `⌘X` / `⌘A` / `⌘Z`**, plynulými **60/120 Hz spring animacemi**, **Drag & Drop File Shelfem** a **vícevláknovým AI chatem**.
 
-Build probíhá automaticky přes **GitHub Actions** (`macos-15`, Apple Silicon `arm64`), takže nepotřebuješ mít nainstalovaný Xcode.
+Build probíhá automaticky přes **GitHub Actions** (`macos-15`, Apple Silicon `arm64`).
+
+---
+
+## Novinky ve v2
+
+- **Opravené klávesové zkratky (`⌘C`, `⌘V`, `⌘X`, `⌘A`, `⌘Z`):** Plnohodnotné nativní macOS Edit menu v `NSApp.mainMenu` + okamžitý focus na první kliknutí + nativní `NSTextView` editor v **Notes**.
+- **Plynulé 60/120 Hz GPU animace:** Notch se rozbaluje uvnitř fixního průhledného plátna (`canvasRect`) pomocí SwiftUI pružin (`spring`) bez zadrhávání `NSWindow` resize; mimo panel jsou kliknutí plně průchozí.
+- **Apple-crafted design systém:** Obsidian dark-glass panely s jemným horním leskem (`specular bevel`), `matchedGeometryEffect` pilulkové přepínače, Control Center posuvníky, lesklé macOS dock ikony s hover zvednutím a tooltipem.
+- **True Drag & Drop File Shelf (`Files`):** Odkládací prostor pro libovolné soubory a složky s náhledy obrázků, nativním **drag-outem zpět do jiných aplikací**, `Copy All`, `Zip`, `AirDrop` a volitelným rozbalovacím konvertorem (`JPG/PNG/HEIC/TIFF/PDF`).
+- **Quick AI Chat s vlákny a customizací:** Boční lišta uložených chatů (auto-pojmenování, přejmenování, mazání), presety person (`Concise`, `Coder`, `CZ ↔ EN`, `Editor`, `Custom`), nastavení **Temperature**, **Max Tokens** (`512–4K`), vlastního system promptu, Markdown + bloky kódu s tlačítkem *Copy*, *Retry* a přílohou ze schránky.
+- **Bonusy:** **Quick Math kalkulačka** přímo v `⌘K` (`2490 * 1.21` → Enter zkopíruje výsledek) a nativní **Eyedropper (`Pick Color`)** v Clipboardu (`NSColorSampler`).
 
 ---
 
@@ -12,7 +23,7 @@ Build probíhá automaticky přes **GitHub Actions** (`macos-15`, Apple Silicon 
 2. Klikni na nejnovější zelený běh workflow **Build NotchPocket (macOS Apple Silicon)**.
 3. V sekci **Artifacts** stáhni **`NotchPocket-arm64`**.
 4. Rozbal zip a otevři `NotchPocket-arm64.dmg` → přetáhni **NotchPocket.app** do **Applications**.
-5. Protože je aplikace podepsaná jen ad-hoc (bez placeného Apple Developer certifikátu), při prvním spuštění spusť v Terminálu:
+5. Při prvním spuštění odstraň karanténu v Terminálu (ad-hoc podpis bez placeného Developer certifikátu):
    ```bash
    xattr -cr /Applications/NotchPocket.app
    open /Applications/NotchPocket.app
@@ -21,41 +32,20 @@ Build probíhá automaticky přes **GitHub Actions** (`macos-15`, Apple Silicon 
 
 ---
 
-## Proč šetří RAM
-
-- **Lazy view lifecycle:** Při zavřeném notchi se SwiftUI strom rozbaleného panelu kompletně odpojí.
-- **Pouze 1 aktivní nástroj:** Místo `TabView` (které drží všechny panely v paměti) se vždy renderuje jen aktuálně vybraný nástroj.
-- **Bez těžkých blur vrstev:** Čistě matná `#0A0A0C` splývá s fyzickým notchem a šetří paměť `WindowServer`u.
-- **On-demand senzory:**
-  - `Stats` (CPU, RAM, síť, disk, baterie + cykly) běží **jen** při otevřeném tabu `Stats`.
-  - `Screen Time` nepoužívá žádný timer — pouze event `NSWorkspace.didActivateApplicationNotification`.
-  - `Clipboard` ukládá obrázky jako zmenšené JPEG náhledy na disk místo bitmap v RAM (max 50 položek, lze pozastavit).
-  - `Sounds` generuje déšť/vlny/krb/šum procedurálně přes `AVAudioEngine` (0 MB zvukových souborů) a po vypnutí engine uvolní.
-  - V **Settings** vidíš živou hodnotu RAM (`phys_footprint`) a můžeš vypnout jakýkoliv nástroj.
-
----
-
 ## Všech 15 nástrojů
 
-1. **Home** — Now Playing (Apple Music & Spotify), Next Up (Kalendář), Today's tasks, rychlé dlaždice, Thought of the Day
-2. **Tasks** — Úkoly, filtry To do / Done, spuštění časovače nebo poslání do AI
-3. **Timers** — Více souběžných časovačů + Pomodoro presety (zobrazují se vedle zavřeného notche)
-4. **Calendar** — Události a připomínky přes nativní `EventKit` (funguje s iCloud i Google účty v macOS Calendar)
-5. **Stats** — Živé CPU, RAM, síť, disk, zdraví a počet cyklů baterie
+1. **Home** — Now Playing (interaktivní scrubber, animovaný ekvalizér, Music/Spotify), Next Up, Today's tasks, rychlé dlaždice, Thought of the Day
+2. **Tasks** — Úkoly, filtry To do / Done, časovač nebo poslání do AI
+3. **Timers** — Více souběžných časovačů + Pomodoro presety (kruhový progress vedle zavřeného notche)
+4. **Calendar** — Události a připomínky přes nativní `EventKit`
+5. **Stats** — Živé CPU, RAM, síť, disk, baterie + cykly (polling jen když je tab otevřený)
 6. **Screen Time** — Denní / týdenní přehled aplikací, počet přepnutí a nejdelší fokus
-7. **Weather** — Aktuální počasí, hodinová a 7denní předpověď (Open-Meteo, bez API klíče)
-8. **Clipboard** — Historie textů, odkazů, HEX barev, souborů a obrázků
-9. **Files** — Drag & drop na notch + konverze JPG / PNG / HEIC / TIFF / PDF → `~/Downloads` + AirDrop
-10. **Notes** — Rychlé poznámky, počítadlo slov, denní streak a *Polish with AI*
-11. **Units** — Délka, hmotnost, teplota, data, rychlost, čas, plocha, objem a měny (ECB / offline fallback)
+7. **Weather** — Open-Meteo (aktuální, hodinová a 7denní předpověď)
+8. **Clipboard** — Historie + **Eyedropper (`Pick Color`)**, HEX vzorky, soubory a obrázky
+9. **File Shelf** — Drag & drop odkládací prostor + `Copy All` / `Zip` / `AirDrop` / `Convert`
+10. **Notes** — Nativní `NSTextView` editor (`⌘C/⌘V/⌘Z`), streak a *Polish with AI*
+11. **Units** — Délka, hmotnost, teplota, data, rychlost, čas, plocha, objem a měny
 12. **Emoji** — Rychlé vyhledávání (EN/CZ), kategorie, naposledy použité
-13. **LED Message** — Status banner vedle zavřeného notche (*„On a call 📞“*, *„Back in 5“*…)
+13. **LED Message** — Plynule rolující banner vedle zavřeného notche
 14. **Sounds** — Procedurální mixér (Rain, Ocean Waves, Fireplace, Brown/Pink Noise)
-15. **Quick AI Chat** — Rychlý streamovaný AI chat přes API uložené bezpečně v macOS **Keychain**:
-    - **OpenAI** (`gpt-4o-mini`, `gpt-4o`, `o4-mini`)
-    - **Anthropic** (`claude-3-5-haiku-latest`, `claude-sonnet-4-20250514`)
-    - **Google Gemini** (`gemini-2.5-flash`, `gemini-2.5-pro`)
-    - **OpenRouter** (`openai/gpt-4o-mini`, `anthropic/claude-3.5-sonnet`, `google/gemini-2.5-flash`)
-    - **Groq** (`llama-3.3-70b-versatile`, `llama-3.1-8b-instant`)
-    - **Ollama (Local)** (`llama3.2`, `qwen2.5:3b`, `mistral` — bez API klíče)
-    - **Custom OpenAI-compatible API** (vlastní endpoint a model)
+15. **Quick AI Chat** — Vlákna, persony, temperature/max tokens, Markdown & 7 poskytovatelů (OpenAI, Anthropic, Gemini, OpenRouter, Groq, Ollama, Custom API)

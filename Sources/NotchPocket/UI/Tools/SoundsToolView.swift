@@ -5,71 +5,82 @@ struct SoundsToolView: View {
 
     var body: some View {
         @Bindable var s = appState.sounds
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Ambient Sounds")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
                 Spacer()
-                Text("0 MB assets · procedural DSP")
-                    .font(.system(size: 9.5))
+                Text("Procedural DSP")
+                    .font(.system(size: 10))
                     .foregroundStyle(NotchTheme.tertiaryText)
                 Button(s.isMuted ? "Unmute" : "Mute") {
                     s.isMuted.toggle()
                 }
                 .font(.system(size: 10.5, weight: .semibold))
                 .foregroundStyle(s.isMuted ? Color(hex: "#FF9F0A") : NotchTheme.secondaryText)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 6).fill(NotchTheme.controlBackground))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3.5)
+                .background(Capsule().fill(Color.white.opacity(0.08)))
                 .buttonStyle(.plain)
 
                 Button("Stop") {
-                    s.stopAll()
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        s.stopAll()
+                    }
                 }
                 .font(.system(size: 10.5))
                 .foregroundStyle(NotchTheme.tertiaryText)
                 .buttonStyle(.plain)
             }
 
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 presetButton("Rainy Cafe", "#64D2FF")
                 presetButton("Deep Focus", "#5E5CE6")
                 presetButton("Ocean Night", "#30D158")
             }
 
-            NotchCard(padding: 11) {
-                VStack(spacing: 9) {
-                    channelRow("Rain", "cloud.rain.fill", "#64D2FF", $s.rainLevel)
-                    channelRow("Ocean Waves", "water.waves", "#30D158", $s.wavesLevel)
-                    channelRow("Fireplace", "flame.fill", "#FF9F0A", $s.fireLevel)
-                    channelRow("Brown Noise", "waveform.path.ecg", "#BF5AF2", $s.brownLevel)
-                    channelRow("Pink Noise", "waveform", "#FF375F", $s.pinkLevel)
-                    Divider().overlay(NotchTheme.border)
-                    channelRow("Master", "speaker.wave.2.fill", "#FFFFFF", $s.masterVolume)
+            CraftedSurface(padding: 12, cornerRadius: 15) {
+                VStack(spacing: 10) {
+                    channelRow("Rain", "cloud.rain.fill", "#64D2FF", floatBinding($s.rainLevel))
+                    channelRow("Ocean Waves", "water.waves", "#30D158", floatBinding($s.wavesLevel))
+                    channelRow("Fireplace", "flame.fill", "#FF9F0A", floatBinding($s.fireLevel))
+                    channelRow("Brown Noise", "waveform.path.ecg", "#BF5AF2", floatBinding($s.brownLevel))
+                    channelRow("Pink Noise", "waveform", "#FF375F", floatBinding($s.pinkLevel))
+                    Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.6)
+                    channelRow("Master", "speaker.wave.2.fill", "#FFFFFF", floatBinding($s.masterVolume))
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 15)
+    }
+
+    private func floatBinding(_ source: Binding<Float>) -> Binding<Double> {
+        Binding(
+            get: { Double(source.wrappedValue) },
+            set: { source.wrappedValue = Float($0) }
+        )
     }
 
     private func presetButton(_ name: String, _ hex: String) -> some View {
         Button {
-            appState.sounds.applyPreset(name)
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                appState.sounds.applyPreset(name)
+            }
         } label: {
             Text(name)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Color(hex: hex))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: hex).opacity(0.12)))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(hex: hex).opacity(0.28), lineWidth: 1))
+                .padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(hex: hex).opacity(0.14)))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(hex: hex).opacity(0.32), lineWidth: 0.6))
         }
         .buttonStyle(.plain)
     }
 
-    private func channelRow(_ title: String, _ icon: String, _ hex: String, _ value: Binding<Float>) -> some View {
+    private func channelRow(_ title: String, _ icon: String, _ hex: String, _ value: Binding<Double>) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.system(size: 12))
@@ -79,8 +90,7 @@ struct SoundsToolView: View {
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(NotchTheme.primaryText)
                 .frame(width: 82, alignment: .leading)
-            Slider(value: value, in: 0...1)
-                .tint(Color(hex: hex))
+            CraftedSlider(value: value, range: 0...1, tint: Color(hex: hex), height: 9)
             Text("\(Int(value.wrappedValue * 100))%")
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(NotchTheme.tertiaryText)

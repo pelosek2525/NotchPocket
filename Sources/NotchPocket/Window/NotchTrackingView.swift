@@ -5,6 +5,16 @@ final class NotchTrackingView: NSView {
     var onMouseExited: (() -> Void)?
     var onFilesDropped: (([URL]) -> Void)?
     var onDragEntered: (() -> Void)?
+    var onDragExited: (() -> Void)?
+
+    /// When set, transparent shadow margins outside this rect pass clicks straight through to apps underneath.
+    var interactiveRect: NSRect? {
+        didSet {
+            if oldValue != interactiveRect {
+                updateTrackingAreas()
+            }
+        }
+    }
 
     private var trackingArea: NSTrackingArea?
 
@@ -19,14 +29,25 @@ final class NotchTrackingView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let localPoint = convert(point, from: superview)
+        if let rect = interactiveRect {
+            guard rect.insetBy(dx: -8, dy: -8).contains(localPoint) else {
+                return nil
+            }
+        }
+        return super.hitTest(point)
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingArea {
             removeTrackingArea(trackingArea)
         }
+        let targetRect = interactiveRect ?? bounds
         let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            rect: targetRect,
+            options: [.mouseEnteredAndExited, .activeAlways],
             owner: self,
             userInfo: nil
         )
@@ -50,7 +71,16 @@ final class NotchTrackingView: NSView {
         return []
     }
 
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        onDragExited?()
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        onDragExited?()
+    }
+
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        onDragExited?()
         let urls = extractFileURLs(sender)
         guard !urls.isEmpty else { return false }
         onFilesDropped?(urls)

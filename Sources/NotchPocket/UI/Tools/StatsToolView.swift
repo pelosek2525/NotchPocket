@@ -12,14 +12,15 @@ struct StatsToolView: View {
                     .foregroundStyle(.white)
                 Spacer()
                 Text(String(format: "NotchPocket RAM: %.1f MB", stats.appFootprintMB))
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Color(hex: "#30D158"))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
+                    .contentTransition(.numericText())
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3.5)
                     .background(Capsule().fill(Color(hex: "#30D158").opacity(0.14)))
             }
 
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9)], spacing: 9) {
                 statCard(
                     title: "CPU LOAD",
                     value: String(format: "%.0f%%", stats.cpuPercent),
@@ -41,33 +42,32 @@ struct StatsToolView: View {
                     ratio: stats.diskTotalGB > 0 ? stats.diskUsedGB / stats.diskTotalGB : 0,
                     color: "#FF9F0A"
                 )
-                NotchCard(padding: 11) {
+                CraftedSurface(padding: 12, cornerRadius: 14) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("NETWORK")
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .font(.system(size: 8.5, weight: .bold))
+                            .tracking(0.5)
                             .foregroundStyle(NotchTheme.tertiaryText)
-                        HStack {
-                            Label(SystemStatsService.formatRate(stats.netDownBytesPerSec), systemImage: "arrow.down")
-                                .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(Color(hex: "#30D158"))
-                        }
-                        HStack {
-                            Label(SystemStatsService.formatRate(stats.netUpBytesPerSec), systemImage: "arrow.up")
-                                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                                .foregroundStyle(Color(hex: "#64D2FF"))
-                        }
+                        Label(SystemStatsService.formatRate(stats.netDownBytesPerSec), systemImage: "arrow.down")
+                            .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(Color(hex: "#30D158"))
+                            .contentTransition(.numericText())
+                        Label(SystemStatsService.formatRate(stats.netUpBytesPerSec), systemImage: "arrow.up")
+                            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(Color(hex: "#64D2FF"))
+                            .contentTransition(.numericText())
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
 
             if stats.battery.present {
-                NotchCard(padding: 11) {
-                    HStack {
+                CraftedSurface(padding: 12, cornerRadius: 14) {
+                    HStack(spacing: 11) {
                         Image(systemName: stats.battery.isCharging ? "battery.100percent.bolt" : "battery.75percent")
-                            .font(.system(size: 18))
+                            .font(.system(size: 20))
                             .foregroundStyle(stats.battery.percent <= 20 ? Color(hex: "#FF453A") : Color(hex: "#30D158"))
-                        VStack(alignment: .leading, spacing: 1) {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text("Battery · \(stats.battery.percent)% \(stats.battery.isCharging ? "(Charging)" : "")")
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(.white)
@@ -81,7 +81,7 @@ struct StatsToolView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 15)
         .onAppear {
             appState.systemStats.startPolling()
         }
@@ -91,18 +91,26 @@ struct StatsToolView: View {
     }
 
     private func statCard(title: String, value: String, subtitle: String, ratio: Double, color: String) -> some View {
-        NotchCard(padding: 11) {
+        CraftedSurface(padding: 12, cornerRadius: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title)
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(.system(size: 8.5, weight: .bold))
+                    .tracking(0.5)
                     .foregroundStyle(NotchTheme.tertiaryText)
                 Text(value)
-                    .font(.system(size: 15, weight: .bold, design: .monospaced))
+                    .font(.system(size: 16, weight: .bold, design: .monospaced))
                     .foregroundStyle(.white)
+                    .contentTransition(.numericText())
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                ProgressView(value: min(1, max(0, ratio)))
-                    .tint(Color(hex: color))
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.10))
+                        Capsule().fill(Color(hex: color))
+                            .frame(width: max(4, geo.size.width * min(1, max(0, ratio))))
+                    }
+                }
+                .frame(height: 5)
                 Text(subtitle)
                     .font(.system(size: 9.5))
                     .foregroundStyle(NotchTheme.tertiaryText)

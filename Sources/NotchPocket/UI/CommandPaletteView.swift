@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import NotchPocketCore
 
@@ -12,7 +13,7 @@ struct CommandPaletteView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 13))
                     .foregroundStyle(NotchTheme.secondaryText)
-                TextField("Search tools, tasks, notes, or ask AI…", text: $query)
+                TextField("Search tools, calculate (e.g. 2490*1.21), or ask AI…", text: $query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .foregroundStyle(.white)
@@ -30,23 +31,54 @@ struct CommandPaletteView: View {
                     .buttonStyle(.plain)
                 }
                 Button("Esc") {
-                    appState.isSearchOpen = false
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
+                        appState.isSearchOpen = false
+                    }
                 }
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(NotchTheme.secondaryText)
                 .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 4).fill(NotchTheme.controlBackground))
+                .padding(.vertical, 2.5)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.08)))
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 10).fill(NotchTheme.cardBackground))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(NotchTheme.borderStrong, lineWidth: 1))
+            .background(Capsule(style: .continuous).fill(Color.white.opacity(0.07)))
+            .overlay(Capsule(style: .continuous).strokeBorder(NotchTheme.specularStroke, lineWidth: 0.6))
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
-                    if !trimmedQuery.isEmpty {
+                    if let mathValue = mathResult {
+                        let formatted = QuickMathEvaluator.format(mathValue)
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(formatted, forType: .string)
+                            appState.showToast("Copied \(formatted)")
+                            appState.isSearchOpen = false
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "equal.circle.fill")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Color(hex: "#30D158"))
+                                    .frame(width: 24)
+                                Text(formatted)
+                                    .font(.system(size: 15, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(.white)
+                                Spacer()
+                                Text("Enter to copy")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(Color(hex: "#30D158"))
+                            }
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 9)
+                            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color(hex: "#30D158").opacity(0.14)))
+                            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color(hex: "#30D158").opacity(0.35), lineWidth: 0.6))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if !trimmedQuery.isEmpty && mathResult == nil {
                         paletteRow(
                             icon: "sparkles",
                             tint: Color(hex: "#D97757"),
@@ -108,7 +140,7 @@ struct CommandPaletteView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(NotchTheme.shellBackground.opacity(0.98))
+        .background(NotchTheme.shellBackground.opacity(0.985))
         .onAppear {
             appState.onRequestFocus?()
             isFocused = true
@@ -117,6 +149,10 @@ struct CommandPaletteView: View {
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var mathResult: Double? {
+        QuickMathEvaluator.evaluate(trimmedQuery)
     }
 
     private var matchingTools: [NotchTool] {
@@ -148,7 +184,13 @@ struct CommandPaletteView: View {
     }
 
     private func handleSubmit() {
-        if let firstTool = matchingTools.first, !trimmedQuery.isEmpty {
+        if let value = mathResult {
+            let formatted = QuickMathEvaluator.format(value)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(formatted, forType: .string)
+            appState.showToast("Copied \(formatted)")
+            appState.isSearchOpen = false
+        } else if let firstTool = matchingTools.first, !trimmedQuery.isEmpty {
             appState.openTool(firstTool)
         } else if !trimmedQuery.isEmpty {
             appState.askAI(prompt: trimmedQuery)
@@ -174,7 +216,7 @@ struct CommandPaletteView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.03)))
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.035)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

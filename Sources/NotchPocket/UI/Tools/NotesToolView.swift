@@ -26,15 +26,15 @@ struct NotesToolView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 24, height: 24)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(NotchTheme.controlBackground))
+                        .background(Circle().fill(Color.white.opacity(0.09)))
                 }
                 .buttonStyle(.plain)
             }
 
-            HStack(spacing: 8) {
+            HStack(spacing: 9) {
                 // Sidebar note list
                 ScrollView {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 5) {
                         ForEach(store.notes) { note in
                             let selected = (active?.id == note.id)
                             Button {
@@ -42,7 +42,7 @@ struct NotesToolView: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(note.title.isEmpty ? "Untitled" : note.title)
-                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
                                         .foregroundStyle(selected ? .white : NotchTheme.primaryText)
                                         .lineLimit(1)
                                     Text(note.previewLine)
@@ -51,72 +51,81 @@ struct NotesToolView: View {
                                         .lineLimit(1)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(7)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Color(hex: "#FFD60A").opacity(0.16) : NotchTheme.cardBackground))
-                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? Color(hex: "#FFD60A").opacity(0.4) : NotchTheme.border, lineWidth: 1))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 7)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(selected ? Color(hex: "#FFD60A").opacity(0.16) : Color.white.opacity(0.035))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(selected ? Color(hex: "#FFD60A").opacity(0.45) : Color.clear, lineWidth: 0.6)
+                                )
                             }
                             .buttonStyle(.plain)
                         }
                     }
                 }
-                .frame(width: 145)
+                .frame(width: 150)
 
-                // Editor
+                // Editor powered by native AppKit NSTextView for rock-solid ⌘C/⌘V/⌘X/⌘A/⌘Z
                 if let active {
-                    VStack(spacing: 6) {
-                        HStack {
-                            TextField("Title", text: Binding(
-                                get: { active.title },
-                                set: { store.updateSelected(title: $0) }
-                            ))
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .onTapGesture { appState.onRequestFocus?() }
+                    CraftedSurface(padding: 11, cornerRadius: 14) {
+                        VStack(spacing: 6) {
+                            HStack {
+                                TextField("Title", text: Binding(
+                                    get: { active.title },
+                                    set: { store.updateSelected(title: $0) }
+                                ))
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .onTapGesture { appState.onRequestFocus?() }
 
-                            Button {
-                                store.delete(active.id)
-                            } label: {
-                                Image(systemName: "trash")
-                                    .font(.system(size: 10.5))
-                                    .foregroundStyle(NotchTheme.tertiaryText)
-                            }
-                            .buttonStyle(.plain)
-                        }
-
-                        TextEditor(text: Binding(
-                            get: { active.body },
-                            set: { store.updateSelected(body: $0) }
-                        ))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white)
-                        .scrollContentBackground(.hidden)
-                        .background(Color.clear)
-                        .onTapGesture { appState.onRequestFocus?() }
-
-                        HStack {
-                            Text("\(active.wordCount) words · \(active.charCount) chars")
-                                .font(.system(size: 10))
-                                .foregroundStyle(NotchTheme.tertiaryText)
-                            Spacer()
-                            if !active.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                 Button {
-                                    appState.askAI(prompt: "Polish and tighten this note:\n\n\(active.body)")
+                                    store.delete(active.id)
                                 } label: {
-                                    Label("Polish with AI", systemImage: "sparkles")
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(Color(hex: "#D97757"))
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(NotchTheme.tertiaryText)
                                 }
                                 .buttonStyle(.plain)
                             }
+
+                            Rectangle()
+                                .fill(Color.white.opacity(0.07))
+                                .frame(height: 0.6)
+
+                            CraftedTextView(
+                                text: Binding(
+                                    get: { active.body },
+                                    set: { store.updateSelected(body: $0) }
+                                ),
+                                font: .systemFont(ofSize: 12.5, weight: .regular)
+                            )
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                            HStack {
+                                Text("\(active.wordCount) words · \(active.charCount) chars")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(NotchTheme.tertiaryText)
+                                Spacer()
+                                if !active.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    Button {
+                                        appState.askAI(prompt: "Polish and tighten this note while keeping the same language:\n\n\(active.body)")
+                                    } label: {
+                                        Label("Polish with AI", systemImage: "sparkles")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(Color(hex: "#D97757"))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
                         }
                     }
-                    .padding(10)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(NotchTheme.cardBackground))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(NotchTheme.border, lineWidth: 1))
                 }
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 15)
     }
 }

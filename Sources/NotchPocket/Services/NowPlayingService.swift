@@ -84,6 +84,17 @@ final class NowPlayingService {
         }
     }
 
+    func seek(to seconds: Double) {
+        let app = activeTargetAppName()
+        let clamped = max(0, duration > 0 ? min(duration, seconds) : seconds)
+        position = clamped
+        if app == "Spotify" {
+            runAppleScript("tell application \"Spotify\" to set player position to \(clamped)")
+        } else {
+            runAppleScript("tell application \"Music\" to set player position to \(clamped)")
+        }
+    }
+
     func nextTrack() {
         let app = activeTargetAppName()
         runAppleScript("tell application \"\(app)\" to next track")

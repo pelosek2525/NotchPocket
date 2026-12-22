@@ -13,56 +13,58 @@ struct TimersToolView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
                 Spacer()
-                Text("Shown next to notch while closed")
+                Text("Visible beside closed notch")
                     .font(.system(size: 10))
                     .foregroundStyle(NotchTheme.tertiaryText)
             }
 
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 ForEach(TimerPreset.defaults) { preset in
                     Button {
-                        appState.timers.startPreset(preset)
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text("\(preset.seconds / 60)m")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Color(hex: preset.colorHex))
-                            Text(preset.label)
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(NotchTheme.secondaryText)
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                            appState.timers.startPreset(preset)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .background(RoundedRectangle(cornerRadius: 9).fill(NotchTheme.cardBackground))
-                        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color(hex: preset.colorHex).opacity(0.28), lineWidth: 1))
+                    } label: {
+                        CraftedSurface(padding: 8, cornerRadius: 11, tint: Color(hex: preset.colorHex), interactive: true) {
+                            VStack(spacing: 2) {
+                                Text("\(preset.seconds / 60)m")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(Color(hex: preset.colorHex))
+                                Text(preset.label)
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(NotchTheme.secondaryText)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
                     }
                     .buttonStyle(.plain)
                 }
             }
 
-            HStack(spacing: 8) {
-                TextField("Label", text: $label)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white)
-                    .onTapGesture { appState.onRequestFocus?() }
-                Stepper("\(minutes) min", value: $minutes, in: 1...180)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.white)
-                    .fixedSize()
-                Button("Start") {
-                    appState.timers.startTimer(label: label, seconds: minutes * 60)
+            CraftedSurface(padding: 10, cornerRadius: 12) {
+                HStack(spacing: 8) {
+                    TextField("Label", text: $label)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white)
+                        .onTapGesture { appState.onRequestFocus?() }
+                    Stepper("\(minutes) min", value: $minutes, in: 1...180)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.white)
+                        .fixedSize()
+                    Button("Start") {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                            appState.timers.startTimer(label: label, seconds: minutes * 60)
+                        }
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color(hex: "#FF9F0A")))
+                    .buttonStyle(.plain)
                 }
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.black)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Color(hex: "#FF9F0A")))
-                .buttonStyle(.plain)
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(NotchTheme.cardBackground))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(NotchTheme.border, lineWidth: 1))
 
             if appState.timers.timers.isEmpty {
                 VStack(spacing: 4) {
@@ -80,7 +82,7 @@ struct TimersToolView: View {
                 ScrollView {
                     LazyVStack(spacing: 6) {
                         ForEach(appState.timers.timers) { timer in
-                            NotchCard(padding: 10) {
+                            CraftedSurface(padding: 10, cornerRadius: 13) {
                                 VStack(spacing: 6) {
                                     HStack {
                                         Circle()
@@ -91,14 +93,15 @@ struct TimersToolView: View {
                                             .foregroundStyle(.white)
                                         Spacer()
                                         Text(timer.formattedRemaining)
-                                            .font(.system(size: 15, weight: .bold, design: .monospaced))
+                                            .font(.system(size: 16, weight: .bold, design: .monospaced))
                                             .foregroundStyle(timer.isFinished ? Color(hex: "#30D158") : .white)
+                                            .contentTransition(.numericText())
                                         Button { appState.timers.togglePause(timer.id) } label: {
                                             Image(systemName: timer.isRunning ? "pause.fill" : "play.fill")
                                                 .font(.system(size: 11))
                                                 .foregroundStyle(.white)
                                                 .frame(width: 24, height: 24)
-                                                .background(Circle().fill(Color.white.opacity(0.08)))
+                                                .background(Circle().fill(Color.white.opacity(0.09)))
                                         }
                                         .buttonStyle(.plain)
                                         Button { appState.timers.reset(timer.id) } label: {
@@ -107,15 +110,25 @@ struct TimersToolView: View {
                                                 .foregroundStyle(NotchTheme.secondaryText)
                                         }
                                         .buttonStyle(.plain)
-                                        Button { appState.timers.remove(timer.id) } label: {
+                                        Button {
+                                            withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+                                                appState.timers.remove(timer.id)
+                                            }
+                                        } label: {
                                             Image(systemName: "xmark")
                                                 .font(.system(size: 10.5))
                                                 .foregroundStyle(NotchTheme.tertiaryText)
                                         }
                                         .buttonStyle(.plain)
                                     }
-                                    ProgressView(value: timer.progress)
-                                        .tint(Color(hex: timer.colorHex))
+                                    GeometryReader { geo in
+                                        ZStack(alignment: .leading) {
+                                            Capsule().fill(Color.white.opacity(0.10))
+                                            Capsule().fill(Color(hex: timer.colorHex))
+                                                .frame(width: max(4, geo.size.width * timer.progress))
+                                        }
+                                    }
+                                    .frame(height: 5)
                                 }
                             }
                         }
@@ -123,6 +136,6 @@ struct TimersToolView: View {
                 }
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 15)
     }
 }

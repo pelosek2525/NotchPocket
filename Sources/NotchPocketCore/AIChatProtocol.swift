@@ -83,6 +83,57 @@ public enum AIProviderKind: String, CaseIterable, Identifiable, Codable, Sendabl
     }
 }
 
+public struct AIPersona: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let symbolName: String
+    public let systemPrompt: String
+
+    public init(id: String, name: String, symbolName: String, systemPrompt: String) {
+        self.id = id
+        self.name = name
+        self.symbolName = symbolName
+        self.systemPrompt = systemPrompt
+    }
+
+    public static let presets: [AIPersona] = [
+        AIPersona(
+            id: "concise",
+            name: "Concise",
+            symbolName: "sparkles",
+            systemPrompt: "You are a concise, thoughtful assistant living inside the MacBook notch. Answer clearly and directly without fluff."
+        ),
+        AIPersona(
+            id: "coder",
+            name: "Coder",
+            symbolName: "chevron.left.forwardslash.chevron.right",
+            systemPrompt: "You are a senior software engineer specializing in Swift, macOS, and modern stacks. Give clean, idiomatic code in fenced code blocks with concise explanations."
+        ),
+        AIPersona(
+            id: "translator",
+            name: "CZ ↔ EN",
+            symbolName: "character.bubble",
+            systemPrompt: "You are a natural Czech ↔ English translator. Detect the input language and translate it accurately and idiomatically into the other language without extra commentary."
+        ),
+        AIPersona(
+            id: "writer",
+            name: "Editor",
+            symbolName: "pencil.and.outline",
+            systemPrompt: "You are a crisp editor. Fix grammar, sharpen clarity, and improve tone while preserving the user's original language and intent."
+        ),
+        AIPersona(
+            id: "custom",
+            name: "Custom",
+            symbolName: "slider.horizontal.3",
+            systemPrompt: ""
+        )
+    ]
+
+    public static func preset(id: String) -> AIPersona {
+        presets.first { $0.id == id } ?? presets[0]
+    }
+}
+
 public enum AIChatRole: String, Codable, Sendable {
     case user
     case assistant
@@ -103,27 +154,80 @@ public struct AIChatMessage: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+public struct AIChatThread: Identifiable, Codable, Equatable, Sendable {
+    public var id: UUID
+    public var title: String
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var messages: [AIChatMessage]
+    public var providerRaw: String?
+    public var model: String?
+    public var personaID: String?
+
+    public init(
+        id: UUID = UUID(),
+        title: String = "New Chat",
+        createdAt: Date = Date(),
+        updatedAt: Date = Date(),
+        messages: [AIChatMessage] = [],
+        providerRaw: String? = nil,
+        model: String? = nil,
+        personaID: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.messages = messages
+        self.providerRaw = providerRaw
+        self.model = model
+        self.personaID = personaID
+    }
+
+    public static func autoTitle(from prompt: String) -> String {
+        let singleLine = prompt
+            .replacingOccurrences(of: "\n", with: " ")
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+        guard !singleLine.isEmpty else { return "New Chat" }
+        if singleLine.count <= 32 { return singleLine }
+        let prefix = singleLine.prefix(31)
+        return String(prefix).trimmingCharacters(in: .whitespaces) + "…"
+    }
+}
+
 public struct AIProviderConfig: Codable, Equatable, Sendable {
     public var provider: AIProviderKind
     public var model: String
     public var customBaseURL: String
     public var systemPrompt: String
+    public var temperature: Double
+    public var maxTokens: Int
 
     public init(
         provider: AIProviderKind = .openai,
         model: String? = nil,
         customBaseURL: String = "",
-        systemPrompt: String = "You are a concise, helpful assistant living inside the MacBook notch. Answer briefly and clearly."
+        systemPrompt: String = AIPersona.presets[0].systemPrompt,
+        temperature: Double = 0.7,
+        maxTokens: Int = 1024
     ) {
         self.provider = provider
         self.model = model ?? provider.suggestedModels.first ?? "gpt-4o-mini"
         self.customBaseURL = customBaseURL
         self.systemPrompt = systemPrompt
+        self.temperature = temperature
+        self.maxTokens = maxTokens
     }
 
     public var resolvedEndpointString: String {
         let trimmed = customBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? provider.defaultBaseURL : trimmed
+    }
+
+    public var isReasoningModel: Bool {
+        let lower = model.lowercased()
+        return lower.hasPrefix("o1") || lower.hasPrefix("o3") || lower.hasPrefix("o4") || lower.contains("/o1") || lower.contains("/o3") || lower.contains("/o4")
     }
 }
 
@@ -161,6 +265,8 @@ public enum AIChatRequestBuilder {
         let endpoint = config.resolvedEndpointString
         let systemPrompt = config.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let conversation = messages.filter { $0.role == .user || $0.role == .assistant }
+        let clampedTemp = max(0.0, min(2.0, config.temperature))
+        let clampedMaxTokens = max(64, min(16384, config.maxTokens))
 
         switch config.provider {
         case .openai, .openrouter, .groq, .custom:
@@ -187,11 +293,17 @@ public enum AIChatRequestBuilder {
                 payloadMessages.append(["role": msg.role.rawValue, "content": msg.content])
             }
 
-            let body: [String: Any] = [
+            var body: [String: Any] = [
                 "model": config.model,
                 "messages": payloadMessages,
                 "stream": true
             ]
+            if config.isReasoningModel {
+                body["max_completion_tokens"] = clampedMaxTokens
+            } else {
+                body["temperature"] = clampedTemp
+                body["max_tokens"] = clampedMaxTokens
+            }
             request.httpBody = try encodeJSON(body)
             return request
 
@@ -210,7 +322,8 @@ public enum AIChatRequestBuilder {
             let payloadMessages = conversation.map { ["role": $0.role.rawValue, "content": $0.content] }
             var body: [String: Any] = [
                 "model": config.model,
-                "max_tokens": 1024,
+                "max_tokens": clampedMaxTokens,
+                "temperature": min(1.0, clampedTemp),
                 "messages": payloadMessages,
                 "stream": true
             ]
@@ -238,7 +351,13 @@ public enum AIChatRequestBuilder {
                     "parts": [["text": msg.content]]
                 ]
             }
-            var body: [String: Any] = ["contents": contents]
+            var body: [String: Any] = [
+                "contents": contents,
+                "generationConfig": [
+                    "temperature": clampedTemp,
+                    "maxOutputTokens": clampedMaxTokens
+                ]
+            ]
             if !systemPrompt.isEmpty {
                 body["systemInstruction"] = ["parts": [["text": systemPrompt]]]
             }
@@ -264,7 +383,11 @@ public enum AIChatRequestBuilder {
             let body: [String: Any] = [
                 "model": config.model,
                 "messages": payloadMessages,
-                "stream": true
+                "stream": true,
+                "options": [
+                    "temperature": clampedTemp,
+                    "num_predict": clampedMaxTokens
+                ]
             ]
             request.httpBody = try encodeJSON(body)
             return request
