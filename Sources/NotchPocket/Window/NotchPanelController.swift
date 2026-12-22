@@ -18,13 +18,14 @@ final class NotchPanelController {
 
     init(appState: AppState) {
         self.appState = appState
-        self.geometry = NotchGeometry.current()
-        syncGeometryMetrics()
+        let currentGeo = NotchGeometry.current()
+        self.geometry = currentGeo
 
-        let initialRect = geometry.closedNotchRect
+        let initialRect = currentGeo.closedNotchRect
         self.panel = NotchPanel(contentRect: initialRect)
         self.trackingView = NotchTrackingView(frame: NSRect(origin: .zero, size: initialRect.size))
         self.hostingView = NSHostingView(rootView: NotchRootView(appState: appState))
+        syncGeometryMetrics()
 
         hostingView.translatesAutoresizingMaskIntoConstraints = false
         trackingView.addSubview(hostingView)
